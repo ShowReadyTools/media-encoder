@@ -32,14 +32,15 @@ the Adobe app around it. That's why:
 ## Setup on a Mac (Apple Silicon)
 
 1. Download the **NotchLC Adobe CC plugin for macOS (1.4.3)** installer (`.pkg`) from
-   [notchlc.notch.one](https://notchlc.notch.one/). You don't need Adobe installed.
-2. From source: unpack it into the app folder and build the helper (needs Xcode command line tools):
-   ```bash
-   cd notchlc && pkgutil --expand-full ~/Downloads/NotchLC_AdobeCC_Plugin_1.4.3_macOS.pkg extracted
-   cd host && bash build.sh && ./build/nlc-host --info
-   ```
-   (The installed app will get a **Locate NotchLC plugin…** button for this step instead.)
-3. Open **System check** in the app. "NotchLC" should show ✓, and the NotchLC preset becomes available.
+   [notchlc.notch.one](https://notchlc.notch.one/) and **run it**. You don't need Adobe installed. It installs to
+   `/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/`.
+2. In Media Encoder open **System check** and press **Check again**. "NotchLC" should show ✓ with
+   "NotchLC by 10bit FX", and the NotchLC preset becomes available.
+
+The app includes its own small helper (`nlc-host`) that loads the installed plugin. To use a plugin from somewhere
+else (for example an unpacked copy), set `NOTCHLC_PLUGIN` to its `NotchLCPremierePlugin.bundle`.
+
+From source, build the helper once (needs Xcode command line tools): `bash notchlc/host/build.sh`.
 
 If Notch releases a new plugin version, keep using 1.4.3 until it has been tested with Media Encoder.
 
