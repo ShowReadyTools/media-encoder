@@ -23,6 +23,7 @@ from encoder import sysutil                        # noqa: E402
 from encoder.sysutil import IS_MAC, IS_WINDOWS      # noqa: E402
 from encoder.doctor import run_checks               # noqa: E402
 from encoder.errors import explain                  # noqa: E402
+from encoder import userpresets, update             # noqa: E402
 from encoder import tools as _tools                 # noqa: E402
 
 from encoder.tools import capabilities            # noqa: E402
@@ -229,6 +230,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"log": log} if log is not None else {"error": "not found"}, 200 if log is not None else 404)
             if u.path == "/api/doctor":
                 return self._json(run_checks(mpv_path()))
+            if u.path == "/api/userpresets":
+                return self._json(userpresets.load())
+            if u.path == "/api/update":
+                return self._json(update.check(app_version()))
             if u.path.startswith("/api/jobs/"):
                 j = QUEUE.get(u.path.split("/")[3])
                 return self._json(j if j else {"error": "not found"}, 200 if j else 404)
@@ -279,6 +284,13 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/doctor":
                 _tools.refresh()
                 return self._json(run_checks(mpv_path()))
+            if u.path == "/api/userpresets":
+                if body.get("delete"):
+                    return self._json(userpresets.delete(body["delete"]))
+                return self._json(userpresets.save(body.get("name"), body.get("options")))
+            if u.path == "/api/open_release":
+                webbrowser.open(update.RELEASES)
+                return self._json({"ok": True})
             if u.path == "/api/reveal":
                 sysutil.reveal(body["path"])
                 return self._json({"ok": True})

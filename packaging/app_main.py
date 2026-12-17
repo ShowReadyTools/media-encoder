@@ -65,6 +65,30 @@ def selftest():
     return 0 if ok else 1
 
 
+def _bind_drop(window):
+    """Finder/Explorer drag and drop. Browsers hide dropped files' paths, but pywebview
+    hands them to Python (pywebviewFullPath); pass them to the page's addPaths()."""
+    import json
+    from webview.dom import DOMEventHandler
+
+    def ignore(e):
+        pass
+
+    def on_drop(e):
+        files = (e.get("dataTransfer") or {}).get("files") or []
+        paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+        if paths:
+            window.evaluate_js(f"window.addDroppedPaths && window.addDroppedPaths({json.dumps(paths)})")
+
+    try:
+        doc = window.dom.document
+        doc.events.dragenter += DOMEventHandler(ignore, True, True)
+        doc.events.dragover += DOMEventHandler(ignore, True, True, debounce=500)
+        doc.events.drop += DOMEventHandler(on_drop, True, True)
+    except Exception as e:   # older pywebview: no drop support, the page still works
+        print("drag and drop unavailable:", e)
+
+
 def main():
     if "--selftest" in sys.argv:
         sys.exit(selftest())
@@ -100,7 +124,7 @@ def main():
                     return True
                 window.events.closing += on_closing
                 print("opening the app window (pywebview", getattr(webview, "__version__", "?"), ")")
-                webview.start(private_mode=False,
+                webview.start(_bind_drop, window, private_mode=False,
                               storage_path=os.path.join(sysutil.data_dir(), "webview"))
                 print("app window closed")
                 server.shutdown()
