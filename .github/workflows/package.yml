@@ -39,15 +39,15 @@ jobs:
       APP_VERSION: ${{ inputs.version || format('dev-{0}', github.run_number) }}
       PACKAGE_APP: "1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 
       - name: Cache bundled FFmpeg (macOS, built from source)
         if: runner.os == 'macOS'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: vendor/ffmpeg
           key: ffmpeg-${{ matrix.plat }}-${{ hashFiles('scripts/build-ffmpeg-macos.sh') }}
@@ -77,7 +77,7 @@ jobs:
           fi
           ls -la out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: package-${{ matrix.plat }}
           path: out/
