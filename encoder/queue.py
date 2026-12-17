@@ -106,6 +106,13 @@ class JobQueue:
                 job.cancel_event.set()
         return job
 
+    def cancel_all(self):
+        """Cancel every queued or running job (app is quitting)."""
+        with self.lock:
+            ids = [jid for jid in self.order if self.jobs[jid].status in ("queued", "running")]
+        for jid in ids:
+            self.cancel(jid)
+
     def remove(self, job_id):
         with self.lock:
             job = self.jobs.get(job_id)

@@ -1,0 +1,5 @@
+# Only for building the desktop app; the app itself (python3 server.py) needs nothing extra.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pywebview==6.2.1
+pillow==13.0.0

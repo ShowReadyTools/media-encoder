@@ -308,16 +308,32 @@ def app_version():
         return "dev"
 
 
-def main():
-    global QUEUE
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--concurrency", type=int, default=2)
-    ap.add_argument("--no-browser", action="store_true")
-    a = ap.parse_args()
-    global WATCH
-    QUEUE = JobQueue(concurrency=a.concurrency)
+def start(host="127.0.0.1", port=8765, concurrency=2):
+    """Create the queue and bind the HTTP server.
+
+    Returns (server, url), or (None, url) if Media Encoder is already running there.
+    The caller runs server.serve_forever() (the desktop app does that in a thread).
+    """
+    global QUEUE, WATCH
+    import urllib.request
+    srv = None
+    for _ in range(10):
+        try:
+            srv = ThreadingHTTPServer((host, port), Handler)
+            break
+        except OSError:
+            # is it one of ours already running? then just show it
+            try:
+                with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=2) as r:
+                    if b'"presets"' in r.read():
+                        return None, f"http://{host}:{port}/"
+            except Exception:
+                pass
+            print(f"port {port} busy, trying {port + 1}")
+            port += 1
+    if srv is None:
+        raise RuntimeError("could not bind a local port")
+    QUEUE = JobQueue(concurrency=concurrency)
     WATCH = Watcher(QUEUE, sysutil.data_file("watch_state.json", legacy=os.path.join(HERE, "watch_state.json")))
     caps = capabilities()
     print(f"ffmpeg: {caps['ffmpeg']} ({caps['version']})  HAP={caps['hap']}  prores_ks={caps['prores_ks']}  "
@@ -326,36 +342,35 @@ def main():
         print("  other ffmpeg builds found:", ", ".join(f for f in caps["all_found"] if f != caps["ffmpeg"]))
     for n in caps["notes"]:
         print("  note:", n)
-    import urllib.request
-    srv = None
-    port = a.port
-    for attempt in range(10):
-        try:
-            srv = ThreadingHTTPServer((a.host, port), Handler)
-            break
-        except OSError:
-            # is it one of ours already running? then just show it and leave
-            try:
-                with urllib.request.urlopen(f"http://{a.host}:{port}/api/status", timeout=2) as r:
-                    if b'"presets"' in r.read():
-                        url = f"http://{a.host}:{port}/"
-                        print(f"Media Encoder is already running at {url} — opening it. (Quit the other window to restart.)")
-                        if not a.no_browser:
-                            webbrowser.open(url)
-                        return
-            except Exception:
-                pass
-            print(f"port {port} busy, trying {port + 1}")
-            port += 1
+    return srv, f"http://{host}:{srv.server_address[1]}/"
+
+
+def shutdown():
+    """Stop running jobs (used when the app window closes)."""
+    if QUEUE is not None:
+        QUEUE.cancel_all()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--concurrency", type=int, default=2)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    srv, url = start(a.host, a.port, a.concurrency)
     if srv is None:
-        print("could not bind a port"); return
-    url = f"http://{a.host}:{port}/"
+        print(f"Media Encoder is already running at {url} — opening it. (Quit the other window to restart.)")
+        if not a.no_browser:
+            webbrowser.open(url)
+        return
     print(f"Media Encoder UI: {url}   (Ctrl+C to quit)")
     if not a.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
+        shutdown()
         print("\nbye")
 
 
