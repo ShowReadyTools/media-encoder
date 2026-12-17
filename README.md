@@ -1,10 +1,10 @@
-# APP_NAME
+# Media Encoder
 
 One-line description of what this tool does and who it is for.
 
 **Download:** grab the latest build from [Releases](../../releases/latest).
 **Platforms:** macOS (Apple silicon)
-**Maintainer:** @MAINTAINER
+**Maintainer:** @Andor-Zed
 
 ## What it does
 

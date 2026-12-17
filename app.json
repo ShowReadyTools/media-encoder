@@ -1,8 +1,12 @@
 {
-  "name": "APP_NAME",
-  "description": "One-line description shown in the catalog.",
+  "name": "Media Encoder",
+  "description": "FFmpeg encoder for media-server formats: HAP, HAP Q, NotchLC, ProRes 422/4444, audio embed or WAV",
   "category": "Media",
-  "platforms": ["macOS"],
-  "maintainers": ["MAINTAINER"],
+  "platforms": [
+    "macOS"
+  ],
+  "maintainers": [
+    "Andor-Zed"
+  ],
   "status": "beta"
 }
