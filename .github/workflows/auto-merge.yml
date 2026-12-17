@@ -28,10 +28,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          BASE: ${{ github.event.repository.default_branch }}
         run: |
           # workflow_run.pull_requests is empty for fork PRs, so look the PR up by commit.
-          pr=$(gh pr list --repo "$REPO" --state open --limit 100 \
+          # Only PRs into the default branch: other branches aren't protected by the
+          # ruleset, so auto-merge there would merge without any review (e.g. stacked PRs).
+          pr=$(gh pr list --repo "$REPO" --state open --base "$BASE" --limit 100 \
                  --json number,headRefOid,isDraft \
                  --jq ".[] | select(.headRefOid==\"$SHA\" and (.isDraft|not)) | .number" | head -n1)
-          if [ -z "$pr" ]; then echo "No open, non-draft PR for $SHA"; exit 0; fi
+          if [ -z "$pr" ]; then echo "No open, non-draft PR into $BASE for $SHA"; exit 0; fi
           gh pr merge "$pr" --repo "$REPO" --auto --squash
