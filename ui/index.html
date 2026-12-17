@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Encoder</title>
+<style>
+  :root{
+    --bg:#0e1013; --panel:#161920; --panel2:#1c2029; --line:#262b36; --text:#e6e8ee; --muted:#8b93a5;
+    --accent:#f0a830; --accent2:#4cc9a6; --danger:#e5604f; --ok:#4cc9a6; --warn:#f0a830;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 var(--sans)}
+  a{color:var(--accent)}
+  header{display:flex;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#14171d,#0e1013)}
+  header h1{font-size:16px;margin:0;letter-spacing:.3px;font-weight:650}
+  header h1 span{color:var(--accent)}
+  .status{margin-left:auto;display:flex;gap:10px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .pill{padding:3px 8px;border:1px solid var(--line);border-radius:999px;background:var(--panel)}
+  .pill.ok{border-color:#2d5c4f;color:var(--ok)} .pill.bad{border-color:#6a2f2a;color:var(--danger)}
+  main{display:grid;grid-template-columns:minmax(360px,1fr) minmax(420px,1.1fr);gap:18px;padding:18px 22px;max-width:1500px;margin:0 auto}
+  @media (max-width:980px){main{grid-template-columns:1fr}}
+  section.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  section.card h2{margin:0 0 12px;font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:10px}
+  section.card h2 .right{margin-left:auto;display:flex;gap:8px;text-transform:none;letter-spacing:0}
+  button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;transition:.12s}
+  button:hover{border-color:#3a4150;background:#222735}
+  button.primary{background:var(--accent);color:#1a1300;border-color:transparent;font-weight:650}
+  button.primary:hover{filter:brightness(1.08)}
+  button.primary:disabled{opacity:.45;cursor:not-allowed;filter:none}
+  button.ghost{background:transparent}
+  button.small{padding:4px 9px;font-size:12px;border-radius:6px}
+  button.danger{color:var(--danger)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  textarea,input[type=text],input[type=number],select{font:inherit;color:var(--text);background:#0b0d11;border:1px solid var(--line);border-radius:8px;padding:7px 9px;outline:none}
+  textarea:focus,input:focus,select:focus{border-color:#4a5468}
+  textarea{width:100%;min-height:54px;resize:vertical;font-family:var(--mono);font-size:12px}
+  .drop{border:1px dashed #343b49;border-radius:10px;padding:10px;margin-top:10px;color:var(--muted);font-size:12px;text-align:center}
+  .drop.over{border-color:var(--accent);color:var(--accent);background:#1a1710}
+  ul.sources{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto}
+  .src{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:4px 10px}
+  .src .name{font-weight:600;word-break:break-all}
+  .src .meta{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+  .chip{background:#0b0d11;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+  .chip.alpha{color:var(--accent2);border-color:#2d5c4f} .chip.warn{color:var(--warn);border-color:#5c4a1f}
+  .src .warns{grid-column:1/-1;font-size:12px;color:var(--warn)}
+  .src .err{grid-column:1/-1;color:var(--danger);font-size:12px}
+  .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .pgroup{grid-column:1/-1;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-top:6px}
+  .preset{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;transition:.12s}
+  .preset:hover{border-color:#3a4150}
+  .preset.sel{border-color:var(--accent);background:#1f1a10;box-shadow:inset 0 0 0 1px var(--accent)}
+  .preset b{display:block;font-size:13.5px}
+  .preset small{color:var(--muted);display:block;margin-top:2px;line-height:1.3}
+  .opts{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 14px;margin-top:14px}
+  .opt label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.6px}
+  .opt select,.opt input{width:100%}
+  .opt.full{grid-column:1/-1}
+  .inline{display:flex;gap:8px}
+  .inline input{flex:1}
+  .plan{margin-top:14px;background:#0b0d11;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-family:var(--mono);font-size:12px;color:var(--muted);min-height:48px;white-space:pre-wrap}
+  .plan b{color:var(--text)}
+  .queue{grid-column:1/-1}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);font-weight:600}
+  td{padding:9px 8px;border-bottom:1px solid #1d212a;vertical-align:middle;font-size:13px}
+  td.name{max-width:380px;word-break:break-all}
+  td.name small{display:block;color:var(--muted);font-family:var(--mono);font-size:11px}
+  .bar{height:8px;background:#0b0d11;border-radius:999px;overflow:hidden;border:1px solid var(--line);min-width:160px}
+  .bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .3s}
+  .bar.done i{background:var(--ok)} .bar.failed i{background:var(--danger);width:100%} .bar.cancelled i{background:#555}
+  .st{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+  .st.done{color:var(--ok)} .st.failed{color:var(--danger)} .st.running{color:var(--accent)}
+  td.act{white-space:nowrap;text-align:right}
+  .empty{color:var(--muted);padding:18px;text-align:center;font-size:13px}
+  .err-detail{font-family:var(--mono);font-size:11px;color:var(--danger);white-space:pre-wrap;max-height:120px;overflow:auto;margin-top:4px}
+  /* browser modal */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
+  .modal.open{display:flex}
+  .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;width:min(720px,94vw);max-height:84vh;display:flex;flex-direction:column}
+  .modal .head{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+  .modal .head input{flex:1}
+  .modal .list{overflow:auto;padding:6px}
+  .fe{display:flex;gap:10px;align-items:center;padding:7px 10px;border-radius:8px;cursor:pointer}
+  .fe:hover{background:var(--panel2)}
+  .fe.sel{background:#1f1a10;outline:1px solid var(--accent)}
+  .fe .ic{width:18px;color:var(--muted)} .fe .sz{margin-left:auto;color:var(--muted);font-family:var(--mono);font-size:11px}
+  .modal .foot{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#222735;border:1px solid var(--line);padding:9px 14px;border-radius:9px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
+  .toast.show{opacity:1}
+  kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Media <span>Encoder</span></h1>
+  <div class="status" id="status">loading…</div>
+</header>
+
+<main>
+  <!-- SOURCES -->
+  <section class="card">
+    <h2>Sources <span class="right">
+      <button class="small" id="btnPick">Add files…</button>
+      <button class="small" id="btnPickFolder">Add folder…</button>
+      <button class="small ghost" id="btnBrowse">Browse…</button>
+      <button class="small ghost danger" id="btnClearSrc">Clear</button>
+    </span></h2>
+    <textarea id="paths" placeholder="Paste file or folder paths here, one per line, then press Add. (Drag files from Finder into this box also works.)"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="btnAddPaths">Add paths</button>
+      <span style="color:var(--muted);font-size:12px">Folders add every media file inside (non-recursive).</span>
+    </div>
+    <ul class="sources" id="sources"></ul>
+  </section>
+
+  <!-- PRESET + OPTIONS -->
+  <section class="card">
+    <h2>Output</h2>
+    <div class="presets" id="presets"></div>
+
+    <div class="opts">
+      <div class="opt"><label>Audio</label><select id="audio_mode"></select></div>
+      <div class="opt"><label>Non-multiple-of-4 sizes (HAP)</label><select id="dim_fix"></select></div>
+      <div class="opt"><label>Frame rate</label>
+        <select id="fps"><option value="">Keep source</option>
+          <option>23.976</option><option>24</option><option>25</option><option>29.97</option><option>30</option>
+          <option>48</option><option>50</option><option>59.94</option><option>60</option></select></div>
+      <div class="opt"><label>Scale to (W×H, blank = keep)</label><input type="text" id="scale" placeholder="e.g. 3840x2160"></div>
+      <div class="opt"><label>HAP chunks (0 = auto)</label><input type="number" id="hap_chunks" value="0" min="0" max="64"></div>
+      <div class="opt"><label>Alpha (ProRes 4444 / NotchLC)</label>
+        <select id="alpha"><option value="auto">Auto (from source)</option><option value="on">Force on</option><option value="off">Force off</option></select></div>
+      <div class="opt"><label>HDR sources</label><select id="tonemap"></select></div>
+      <div class="opt"><label>NotchLC quality</label>
+        <select id="nlc_quality"><option value="1">1 — Good</option><option value="2">2 — Very Good</option><option value="3">3 — Excellent</option><option value="4" selected>4 — Optimal</option><option value="5">5 — Best</option></select></div>
+      <div class="opt full"><label>Output folder</label>
+        <div class="inline"><input type="text" id="output_dir" placeholder="Leave blank = next to the source file"><button id="btnOutDir">Choose…</button></div></div>
+      <div class="opt"><label>File name</label><input type="text" id="name_template" value="{name}_{suffix}" title="{name} = source name, {suffix} = preset tag, {preset} = preset label"></div>
+      <div class="opt"><label>Hardware encoder (VideoToolbox)</label>
+        <select id="hw"><option value="auto">Auto (ProRes 422 family)</option><option value="off">Off (software only)</option></select></div>
+    </div>
+
+    <div class="plan" id="plan">Add a source to preview the plan.</div>
+    <div class="row" style="margin-top:12px;justify-content:flex-end">
+      <button class="primary" id="btnQueue" disabled>Add to queue</button>
+    </div>
+  </section>
+
+  <!-- WATCH FOLDER -->
+  <section class="card queue">
+    <h2>Watch folder <span class="right"><span class="st" id="watchStatus"></span></span></h2>
+    <div class="row">
+      <input type="text" id="watch_folder" placeholder="Folder to watch for new media files" style="flex:1;min-width:280px">
+      <button id="btnWatchDir">Choose…</button>
+      <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px"><input type="checkbox" id="watch_recursive"> include subfolders</label>
+      <button class="primary" id="btnWatchToggle">Start watching</button>
+    </div>
+    <div style="color:var(--muted);font-size:12px;margin-top:8px" id="watchHint">New files are encoded with the preset and options as set above at the moment you press Start (existing files are not touched). Outputs go to the output folder above, or next to the source.</div>
+    <div class="plan" id="watchLog" style="display:none;min-height:0;max-height:120px;overflow:auto"></div>
+  </section>
+
+  <!-- QUEUE -->
+  <section class="card queue">
+    <h2>Queue <span class="right">
+      <span style="color:var(--muted);font-size:12px;display:flex;align-items:center;gap:6px">parallel jobs
+        <select id="concurrency" style="padding:3px 6px"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option><option>8</option></select></span>
+      <button class="small ghost" id="btnClearDone">Clear finished</button>
+    </span></h2>
+    <table>
+      <thead><tr><th>File</th><th>Preset</th><th style="width:28%">Progress</th><th>Status</th><th></th></tr></thead>
+      <tbody id="jobs"></tbody>
+    </table>
+    <div class="empty" id="jobsEmpty">Queue is empty.</div>
+  </section>
+</main>
+
+<!-- folder browser -->
+<div class="modal" id="modal">
+  <div class="box">
+    <div class="head"><button class="small" id="bUp">↑ Up</button><input type="text" id="bPath"><button class="small" id="bGo">Go</button></div>
+    <div class="list" id="bList"></div>
+    <div class="foot">
+      <span style="color:var(--muted);font-size:12px;margin-right:auto" id="bHint">Click files to select (⇧/⌘ for multiple). Double-click a folder to open it.</span>
+      <button id="bCancel">Cancel</button><button class="primary" id="bOk">Add selected</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = { status:null, sources:[], preset:'hap_q', jobs:[], browse:{path:'~', sel:new Set(), mode:'files'} };
+const fmtSize = b => b>1e9 ? (b/1e9).toFixed(2)+' GB' : b>1e6 ? (b/1e6).toFixed(1)+' MB' : (b/1e3).toFixed(0)+' kB';
+const fmtTime = s => { if(s==null||isNaN(s)) return ''; s=Math.max(0,Math.round(s)); return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; };
+const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
+async function api(path, body){ const r = await fetch(path, body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}); const j = await r.json(); if(j && j.error) throw new Error(j.error); return j; }
+
+function options(){
+  return { preset: state.preset, audio_mode: $('#audio_mode').value, dim_fix: $('#dim_fix').value,
+    fps: $('#fps').value || null, scale: $('#scale').value.trim() || null, hap_chunks: +$('#hap_chunks').value || 0,
+    alpha: $('#alpha').value, output_dir: $('#output_dir').value.trim() || null,
+    name_template: $('#name_template').value.trim() || '{name}_{suffix}', hw: $('#hw').value,
+    nlc_quality: +$('#nlc_quality').value || 4, tonemap: $('#tonemap').value };
+}
+
+// ---------- status ----------
+async function loadStatus(){
+  const s = await api('/api/status'); state.status = s;
+  const c = s.caps;
+  $('#status').innerHTML = c.ffmpeg
+    ? `<span class="pill">ffmpeg ${esc(c.version||'')}</span><span class="pill ${c.hap?'ok':'bad'}">HAP ${c.hap?'✓':'✗'}</span><span class="pill ${c.prores_ks?'ok':'bad'}">ProRes ${c.prores_ks?'✓':'✗'}</span><span class="pill ${c.videotoolbox_works?'ok':''}">VideoToolbox ${c.videotoolbox_works?'✓':'—'}</span><span class="pill ${c.notchlc?'ok':''}" title="${c.notchlc?'nlc-host built':'build notchlc/host to enable'}">NotchLC ${c.notchlc?'✓':'—'}</span><span class="pill ${s.player?'ok':''}" title="${s.player?'mpv found':'brew install mpv'}">Player ${s.player?'✓':'—'}</span>`
+    : `<span class="pill bad">ffmpeg not found — brew install ffmpeg</span>`;
+  if(c.notes && c.notes.length) toast(c.notes[0]);
+  // presets
+  const pe = $('#presets'); pe.innerHTML=''; let g=null;
+  for(const p of s.presets){
+    if(p.group!==g){ g=p.group; const h=document.createElement('div'); h.className='pgroup'; h.textContent=g; pe.appendChild(h); }
+    const d=document.createElement('div'); d.className='preset'+(p.id===state.preset?' sel':''); d.dataset.id=p.id;
+    const unavailable = (p.family==='notchlc' && !c.notchlc) || (p.family==='hap' && !c.hap);
+    d.innerHTML=`<b>${esc(p.label)}</b><small>${esc(unavailable ? (p.family==='notchlc' ? 'Not available: build notchlc/host first.' : 'Not available: ffmpeg has no HAP encoder.') : p.desc)}</small>`;
+    if(unavailable) d.style.opacity='.45';
+    d.onclick=()=>{ if(unavailable){ toast('Preset not available on this machine'); return; } state.preset=p.id; document.querySelectorAll('.preset').forEach(x=>x.classList.toggle('sel',x.dataset.id===p.id)); refreshPlan(); };
+    pe.appendChild(d);
+  }
+  const fill=(sel,obj)=>{ const e=$(sel); e.innerHTML=''; for(const [k,v] of Object.entries(obj)){ const o=document.createElement('option'); o.value=k; o.textContent=v; e.appendChild(o);} };
+  fill('#audio_mode', s.audio_modes); fill('#dim_fix', s.dim_fix_modes); fill('#tonemap', s.tonemap_modes||{off:'Off'});
+  renderWatch(s.watch); state.player = !!s.player;
+  $('#concurrency').value = s.concurrency;
+  if(!s.is_mac){ $('#btnPick').style.display='none'; $('#btnPickFolder').style.display='none'; $('#btnOutDir').textContent='Browse…'; }
+}
+
+// ---------- sources ----------
+async function addPaths(paths){
+  if(!paths.length) return;
+  const res = await api('/api/probe', {paths, options: options()});
+  for(const r of res){ if(!state.sources.find(x=>x.path===r.path)) state.sources.push(r); }
+  renderSources(); refreshPlan();
+  toast(`${res.length} file${res.length!==1?'s':''} added`);
+}
+function renderSources(){
+  const ul=$('#sources'); ul.innerHTML='';
+  for(const s of state.sources){
+    const li=document.createElement('li'); li.className='src';
+    if(s.error){ li.innerHTML=`<div class="name">${esc(s.path.split('/').pop())}</div><button class="small ghost danger">✕</button><div class="err">${esc(s.error)}</div>`; }
+    else {
+      const i=s.info;
+      li.innerHTML=`<div class="name">${esc(i.path.split('/').pop())}</div><span><button class="small ghost" title="play" data-play="1">▶</button> <button class="small ghost danger" title="remove">✕</button></span>
+        <div class="meta"><span class="chip">${i.width}×${i.height}</span><span class="chip">${(+i.fps).toFixed(3).replace(/\.?0+$/,'')} fps</span>
+        <span class="chip">${esc(i.vcodec)}${i.profile&&i.profile!=='unknown'?' '+esc(i.profile):''}</span><span class="chip">${esc(i.pix_fmt)}</span>
+        ${i.has_alpha?'<span class="chip alpha">alpha</span>':''}
+        <span class="chip">${i.has_audio?esc(i.acodec)+' '+i.channels+'ch '+(i.sample_rate/1000)+'k':'no audio'}</span>
+        <span class="chip">${fmtTime(i.duration)}</span><span class="chip">${fmtSize(i.size_bytes)}</span></div>
+        ${i.warnings.length?`<div class="warns">⚠ ${i.warnings.map(esc).join('<br>⚠ ')}</div>`:''}`;
+    }
+    li.querySelector('button.danger').onclick=()=>{ state.sources=state.sources.filter(x=>x!==s); renderSources(); refreshPlan(); };
+    const pb=li.querySelector('button[data-play]'); if(pb) pb.onclick=()=>playFiles([s.path]);
+    ul.appendChild(li);
+  }
+  $('#btnQueue').disabled = !state.sources.some(s=>!s.error);
+}
+let planTimer=null;
+function refreshPlan(){ clearTimeout(planTimer); planTimer=setTimeout(_refreshPlan, 200); }
+async function _refreshPlan(){
+  const good = state.sources.filter(s=>!s.error);
+  if(!good.length){ $('#plan').textContent='Add a source to preview the plan.'; return; }
+  try{
+    const res = await api('/api/probe', {paths: good.map(s=>s.path), options: options()});
+    let out='';
+    for(const r of res){
+      if(r.error){ out+=`<b>${esc(r.path.split('/').pop())}</b>\n  ✗ ${esc(r.error)}\n`; continue; }
+      out+=`<b>${esc(r.path.split('/').pop())}</b> → ${esc(r.plan.video_out)}${r.plan.wav_out?`\n  + ${esc(r.plan.wav_out)}`:''}\n`;
+      out+=`  encoder: ${esc(r.plan.encoder)}${r.plan.filters.length?'  filters: '+esc(r.plan.filters.join(',')):''}\n`;
+      for(const n of r.plan.notes) out+=`  · ${esc(n)}\n`;
+    }
+    $('#plan').innerHTML=out;
+  }catch(e){ $('#plan').textContent='✗ '+e.message; }
+}
+document.querySelectorAll('.opts select, .opts input').forEach(e=>e.addEventListener('input', refreshPlan));
+
+$('#btnAddPaths').onclick=()=>{ const t=$('#paths').value.split('\n').map(x=>x.trim()).filter(Boolean); $('#paths').value=''; addPaths(t).catch(e=>toast(e.message)); };
+$('#paths').addEventListener('keydown', e=>{ if(e.key==='Enter' && (e.metaKey||e.ctrlKey)) $('#btnAddPaths').click(); });
+$('#btnClearSrc').onclick=()=>{ state.sources=[]; renderSources(); refreshPlan(); };
+$('#btnPick').onclick=async()=>{ try{ const r=await api('/api/pick',{kind:'files'}); await addPaths(r.paths);}catch(e){toast(e.message);} };
+$('#btnPickFolder').onclick=async()=>{ try{ const r=await api('/api/pick',{kind:'folder'}); await addPaths(r.paths);}catch(e){toast(e.message);} };
+$('#btnOutDir').onclick=async()=>{
+  if(state.status && state.status.is_mac){ try{ const r=await api('/api/pick',{kind:'folder'}); if(r.paths[0]){ $('#output_dir').value=r.paths[0].replace(/\/$/,''); refreshPlan(); } }catch(e){toast(e.message);} }
+  else openBrowser('folder');
+};
+// drag & drop of Finder items into the textarea: browsers only expose names, not paths, except via text/uri-list in some cases
+const ta=$('#paths');
+ta.addEventListener('dragover',e=>{e.preventDefault(); ta.classList.add('over');});
+ta.addEventListener('dragleave',()=>ta.classList.remove('over'));
+ta.addEventListener('drop',e=>{ ta.classList.remove('over'); const uri=e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain');
+  if(uri){ e.preventDefault(); const lines=uri.split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')).map(l=>l.startsWith('file://')?decodeURIComponent(l.replace(/^file:\/\//,'')):l); addPaths(lines).catch(err=>toast(err.message)); }
+  else toast('Browser could not read the file path — use "Add files…" instead.'); });
+
+// ---------- queue ----------
+$('#btnQueue').onclick=async()=>{
+  const paths=state.sources.filter(s=>!s.error).map(s=>s.path);
+  const jobs=await api('/api/jobs',{paths, options: options()});
+  toast(`${jobs.length} job${jobs.length!==1?'s':''} queued`); state.sources=[]; renderSources(); refreshPlan(); pollJobs();
+};
+$('#btnClearDone').onclick=()=>api('/api/jobs/clear',{}).then(pollJobs);
+$('#concurrency').onchange=()=>api('/api/settings',{concurrency:+$('#concurrency').value}).then(r=>toast(`Parallel jobs: ${r.concurrency}`));
+async function pollJobs(){
+  try{ state.jobs=await api('/api/jobs'); renderJobs(); }catch(e){}
+}
+function renderJobs(){
+  const tb=$('#jobs'); tb.innerHTML='';
+  $('#jobsEmpty').style.display = state.jobs.length?'none':'block';
+  const presetLabel = id => (state.status?.presets.find(p=>p.id===id)||{}).label||id;
+  for(const j of state.jobs){
+    const tr=document.createElement('tr');
+    const pct = j.status==='done'?100:j.percent;
+    let stat = j.status;
+    if(j.status==='running') stat = `${pct.toFixed(1)}%  ${j.speed||''}${j.eta?'  eta '+fmtTime(j.eta):''}`;
+    if(j.status==='done') stat = `done in ${fmtTime(j.elapsed)}${j.used_fallback?' (sw fallback)':''}`;
+    if(j.status==='failed') stat = 'failed';
+    const out = j.plan ? j.plan.outputs.map(o=>o.split('/').pop()).join(' + ') : '';
+    tr.innerHTML=`<td class="name">${esc(j.name)}<small>${esc(out)}</small>${j.status==='failed'?`<div class="err-detail">${esc(j.error)}</div>`:''}${j.note&&j.status==='running'?`<small>${esc(j.note)}</small>`:''}</td>
+      <td>${esc(presetLabel(j.options.preset))}</td>
+      <td><div class="bar ${j.status}"><i style="width:${pct}%"></i></div></td>
+      <td class="st ${j.status}">${esc(stat)}</td>
+      <td class="act">
+        ${(j.status==='queued'||j.status==='running')?`<button class="small ghost danger" data-a="cancel">Cancel</button>`:''}
+        ${j.status==='done'?`<button class="small ghost" data-a="play" title="play output">▶</button> <button class="small ghost" data-a="reveal">Reveal</button>`:''}
+        ${(j.status!=='running')?`<button class="small ghost" data-a="remove" title="remove from list">✕</button>`:''}
+      </td>`;
+    tr.querySelectorAll('button').forEach(b=>b.onclick=async()=>{
+      const a=b.dataset.a;
+      if(a==='cancel') await api(`/api/jobs/${j.id}/cancel`,{});
+      if(a==='remove') await api(`/api/jobs/${j.id}/remove`,{});
+      if(a==='reveal') await api('/api/reveal',{path:j.plan.video_out});
+      if(a==='play') { await playFiles([j.plan.video_out]); return; }
+      pollJobs();
+    });
+    tb.appendChild(tr);
+  }
+}
+setInterval(pollJobs, 1000);
+
+// ---------- watch folder ----------
+function renderWatch(w){
+  if(!w) return; state.watch=w;
+  if(w.folder && !$('#watch_folder').value) $('#watch_folder').value=w.folder;
+  $('#watch_recursive').checked=!!w.recursive;
+  $('#btnWatchToggle').textContent = w.enabled ? 'Stop watching' : 'Start watching';
+  $('#btnWatchToggle').classList.toggle('primary', !w.enabled);
+  $('#watchStatus').textContent = w.enabled ? `● watching — ${w.last_event||''}` : (w.last_event||'idle');
+  $('#watchStatus').className = 'st ' + (w.enabled?'running':'');
+  const L=$('#watchLog'); if(w.events && w.events.length){ L.style.display='block'; L.textContent=w.events.slice(-8).join('\n'); } else L.style.display='none';
+}
+$('#btnWatchToggle').onclick=async()=>{
+  try{
+    const enabling = !(state.watch && state.watch.enabled);
+    const w = await api('/api/watch', enabling ? {folder:$('#watch_folder').value, recursive:$('#watch_recursive').checked, options:options(), enabled:true} : {enabled:false});
+    renderWatch(w); toast(enabling ? 'Watching for new files' : 'Watch folder stopped');
+  }catch(e){ toast(e.message); }
+};
+$('#btnWatchDir').onclick=async()=>{
+  if(state.status && state.status.is_mac){ try{ const r=await api('/api/pick',{kind:'folder'}); if(r.paths[0]) $('#watch_folder').value=r.paths[0].replace(/\/$/,''); }catch(e){toast(e.message);} }
+  else { state.browse.onFolder = p => { $('#watch_folder').value=p; }; openBrowser('folder'); }
+};
+setInterval(async()=>{ if(state.watch && state.watch.enabled){ try{ renderWatch(await api('/api/watch')); }catch(e){} } }, 3000);
+
+// ---------- player ----------
+async function playFiles(paths){
+  if(!state.player){ toast('Player not installed — run: brew install mpv'); return; }
+  try{ await api('/api/play',{paths}); }catch(e){ toast(e.message); }
+}
+
+// ---------- folder browser (fallback / non-mac) ----------
+async function openBrowser(mode){
+  state.browse.mode=mode; state.browse.sel.clear();
+  $('#bHint').textContent = mode==='folder' ? 'Navigate into the folder you want, then press "Use this folder".' : 'Click files to select (⇧/⌘ for multiple). Double-click a folder to open it.';
+  $('#bOk').textContent = mode==='folder' ? 'Use this folder' : 'Add selected';
+  $('#modal').classList.add('open'); await loadDir(state.browse.path);
+}
+async function loadDir(p){
+  try{
+    const d=await api('/api/browse?path='+encodeURIComponent(p));
+    state.browse.path=d.path; state.browse.parent=d.parent; $('#bPath').value=d.path;
+    const L=$('#bList'); L.innerHTML='';
+    for(const e of d.entries){
+      const div=document.createElement('div'); div.className='fe'; div.innerHTML=`<span class="ic">${e.dir?'▸':'·'}</span><span>${esc(e.name)}</span>${e.dir?'':`<span class="sz">${fmtSize(e.size)}</span>`}`;
+      if(e.dir){ div.ondblclick=()=>loadDir(e.path); div.onclick=()=>{ if(state.browse.mode==='folder'){ document.querySelectorAll('.fe').forEach(x=>x.classList.remove('sel')); div.classList.add('sel'); state.browse.sel.clear(); state.browse.sel.add(e.path);} }; }
+      else if(state.browse.mode==='files'){ div.onclick=(ev)=>{ if(!(ev.shiftKey||ev.metaKey||ev.ctrlKey)){ state.browse.sel.clear(); document.querySelectorAll('.fe').forEach(x=>x.classList.remove('sel')); } if(state.browse.sel.has(e.path)){state.browse.sel.delete(e.path); div.classList.remove('sel');} else {state.browse.sel.add(e.path); div.classList.add('sel');} }; }
+      L.appendChild(div);
+    }
+  }catch(e){ toast(e.message); }
+}
+$('#btnBrowse').onclick=()=>openBrowser('files');
+$('#bUp').onclick=()=>loadDir(state.browse.parent);
+$('#bGo').onclick=()=>loadDir($('#bPath').value);
+$('#bPath').addEventListener('keydown',e=>{ if(e.key==='Enter') loadDir($('#bPath').value); });
+$('#bCancel').onclick=()=>$('#modal').classList.remove('open');
+$('#bOk').onclick=()=>{
+  $('#modal').classList.remove('open');
+  if(state.browse.mode==='folder'){ const p=[...state.browse.sel][0]||state.browse.path; if(state.browse.onFolder){ state.browse.onFolder(p); state.browse.onFolder=null; } else { $('#output_dir').value=p; refreshPlan(); } }
+  else addPaths([...state.browse.sel]).catch(e=>toast(e.message));
+};
+
+loadStatus().then(pollJobs).catch(e=>{ $('#status').innerHTML=`<span class="pill bad">${esc(e.message)}</span>`; });
+</script>
+</body>
+</html>

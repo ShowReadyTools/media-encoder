@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Add windows-latest / ubuntu-latest here if the app supports them.
-        os: [macos-latest]
+        # PR checks run on Linux for speed. Add macos-latest if a change needs macOS-only checks.
+        os: [ubuntu-latest]   # pure Python: Linux starts in seconds; release.yml still builds on macOS
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
