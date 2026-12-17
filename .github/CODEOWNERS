@@ -1,3 +1,4 @@
-# The maintainer of this app reviews every change.
-# Add co-maintainers on the same line: * @alice @bob
+# The maintainers of this app. Their own PRs merge by themselves once CI and the
+# AI review pass; they press Merge on anyone else's PR after reading the AI summary.
+# Add co-maintainers on the same line (* @alice @bob) and give them Maintain access.
 * @Andor-Zed

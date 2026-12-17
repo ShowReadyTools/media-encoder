@@ -1,0 +1,29 @@
+# AI review: after CI passes on a PR, Claude reviews the change, posts a plain-English
+# summary on the PR and sets the required "ai-review" check. If the author maintains
+# this tool and the review passes, the PR merges by itself. Anyone else's PR waits
+# for a maintainer to press Merge. The review logic lives in one shared place:
+# https://github.com/ShowReadyTools/.github/blob/main/.github/workflows/ai-review.yml
+#
+# Uses workflow_run (pull_request_target is blocked on public repos since Dec 2026).
+# It runs this file from main and never runs PR code, so it is safe for fork PRs.
+name: AI review
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  review:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    uses: ShowReadyTools/.github/.github/workflows/ai-review.yml@main
+    permissions:
+      contents: write        # turn on auto-merge
+      pull-requests: write   # read the PR, auto-merge
+      issues: write          # post the summary comment
+      statuses: write        # set the ai-review check
+    secrets: inherit

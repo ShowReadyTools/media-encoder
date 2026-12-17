@@ -103,4 +103,4 @@ update banner (`encoder/update.py`). Builds are unsigned; to sign and notarize l
 ## Rules
 
 See [CONTRIBUTING.md](CONTRIBUTING.md): source only (CI refuses binaries), one change per PR, CI green,
-the maintainer approves.
+the AI review passes (the maintainer presses Merge on PRs from anyone else).
