@@ -34,9 +34,10 @@ datas = (tree("ui", "ui") + tree("player", "player")
          + [(os.path.join(ROOT, "build", "VERSION"), "."),
             (os.path.join(ROOT, "LICENSE"), "."),
             (os.path.join(ROOT, "docs", "NOTCHLC.md"), "docs")])
-nlc = os.path.join(ROOT, "notchlc", "host", "build", "nlc-host")
-if IS_MAC and os.path.isfile(nlc):
-    binaries.append((nlc, "notchlc/host/build"))
+nlc_dir = os.path.join(ROOT, "notchlc", "host", "build")
+if IS_MAC and os.path.isfile(os.path.join(nlc_dir, "nlc-host")):
+    # helper + driver must sit side by side: nlc-host dlopens libnlcdriver.dylib from its own folder
+    binaries += [(os.path.join(nlc_dir, n), "notchlc/host/build") for n in ("nlc-host", "libnlcdriver.dylib")]
 
 a = Analysis(
     [os.path.join(ROOT, "packaging", "app_main.py")],

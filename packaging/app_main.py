@@ -44,6 +44,7 @@ def selftest():
     report = {"frozen": bool(getattr(sys, "frozen", False)), "app_root": sysutil.app_root(),
               "ffmpeg": caps.get("ffmpeg"), "bundled": caps.get("bundled"), "version": caps.get("version"),
               "hap": caps.get("hap"), "prores_ks": caps.get("prores_ks"), "zscale": caps.get("zscale"),
+              "notchlc": caps.get("notchlc"), "nlc_host": caps.get("nlc_host"), "nlc_detail": caps.get("nlc_detail"),
               "checks": {c["id"]: c["status"] for c in run_checks()["checks"]}}
     try:
         import webview  # noqa: F401
