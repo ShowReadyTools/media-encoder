@@ -101,6 +101,10 @@
   .check .d{grid-column:2;color:var(--muted);font-size:12px;font-family:var(--mono);word-break:break-all}
   .check .fix{grid-column:2;font-size:12.5px}
   .check .fix::before{content:"Fix: ";color:var(--accent)}
+  .help{font-size:13px} .help h3{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:14px 0 6px}
+  .help ol,.help ul{margin:0;padding-left:20px} .help li{margin:3px 0}
+  .help code{font-family:var(--mono);font-size:12px}
+  .keys td{border:0;padding:3px 8px 3px 0;font-size:12.5px}
   kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted)}
 </style>
 </head>
@@ -109,6 +113,7 @@
   <h1>Media <span>Encoder</span></h1>
   <div class="status" id="status">loading…</div>
   <button class="small ghost" id="btnDoctor" title="Check ffmpeg, formats and settings">System check</button>
+  <button class="small ghost" id="btnHelp" title="Help and shortcuts (?)">?</button>
 </header>
 
 <div id="updateBar" style="display:none;padding:9px 22px;background:#1f1a10;border-bottom:1px solid #5c4a1f;font-size:13px">
@@ -208,6 +213,46 @@
     </div>
   </div>
 </div>
+<!-- help -->
+<div class="modal" id="help">
+  <div class="box">
+    <div class="head"><b style="margin-right:auto">Help</b><span class="st" id="hVersion"></span></div>
+    <div class="checks help">
+      <h3>Quick start</h3>
+      <ol>
+        <li>Drop files or folders onto the window (or <b>Add files…</b>).</li>
+        <li>Pick a format and the <b>Audio</b> mode. The plan box shows what will happen.</li>
+        <li><b>Add to queue</b>. Results land next to the source as <code>name_HAPQ.mov</code> (+ <code>.wav</code>).</li>
+        <li><b>▶</b> plays a result; press <kbd>i</kbd> in the player for the info panel.</li>
+      </ol>
+      <h3>Tips</h3>
+      <ul>
+        <li>Encode from the original file: one pass, no ProRes intermediate.</li>
+        <li><b>HAP Q</b> for quality, <b>HAP</b> for the most layers, <b>HAP Alpha</b> or <b>ProRes 4444</b> for alpha.</li>
+        <li>Odd sizes are padded to a multiple of 4 for HAP (or scaled, see the option).</li>
+        <li><b>Save…</b> under Output keeps your settings as one of <b>My presets</b>.</li>
+        <li>A failed job has a hint and <b>Copy log</b>; <b>System check</b> shows what's missing.</li>
+      </ul>
+      <h3>Player keys</h3>
+      <table class="keys">
+        <tr><td><kbd>Space</kbd></td><td>play / pause</td><td><kbd>L</kbd></td><td>loop on / off</td></tr>
+        <tr><td><kbd>.</kbd> <kbd>,</kbd></td><td>frame forward / back</td><td><kbd>←</kbd> <kbd>→</kbd></td><td>seek 5 s</td></tr>
+        <tr><td><kbd>i</kbd></td><td>info panel</td><td><kbd>I</kbd></td><td>detailed stats</td></tr>
+        <tr><td><kbd>a</kbd></td><td>alpha background</td><td><kbd>t</kbd></td><td>HDR tone-mapping</td></tr>
+        <tr><td><kbd>f</kbd></td><td>fullscreen</td><td><kbd>s</kbd></td><td>screenshot to Desktop</td></tr>
+        <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>speed</td><td><kbd>q</kbd></td><td>quit</td></tr>
+      </table>
+      <h3>Documentation</h3>
+      <p><a href="https://github.com/ShowReadyTools/media-encoder/blob/main/docs/USER-GUIDE.md" target="_blank">User guide</a> ·
+         <a href="https://github.com/ShowReadyTools/media-encoder/blob/main/docs/PLAYER.md" target="_blank">Player</a> ·
+         <a href="https://github.com/ShowReadyTools/media-encoder/blob/main/docs/NOTCHLC.md" target="_blank">NotchLC</a> ·
+         <a href="https://github.com/ShowReadyTools/media-encoder/blob/main/docs/TROUBLESHOOTING.md" target="_blank">Troubleshooting &amp; FAQ</a> ·
+         <a href="https://github.com/ShowReadyTools/media-encoder/issues/new/choose" target="_blank">Report a problem</a></p>
+    </div>
+    <div class="foot"><span style="color:var(--muted);font-size:12px;margin-right:auto">Press <kbd>?</kbd> any time to open this.</span><button class="primary" id="hClose">Close</button></div>
+  </div>
+</div>
+
 <!-- system check -->
 <div class="modal" id="doctor">
   <div class="box">
@@ -484,6 +529,14 @@ async function showDoctor(recheck){
   }catch(e){ toast(e.message); }
 }
 $('#btnDoctor').onclick=()=>showDoctor(false);
+function showHelp(){ $('#hVersion').textContent = state.status ? 'version '+state.status.version : ''; $('#help').classList.add('open'); }
+$('#btnHelp').onclick=showHelp;
+$('#hClose').onclick=()=>$('#help').classList.remove('open');
+document.addEventListener('keydown', e=>{
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+  if(e.key==='?' && !typing){ e.preventDefault(); showHelp(); }
+  if(e.key==='Escape') document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'));
+});
 $('#dRecheck').onclick=()=>showDoctor(true);
 $('#dClose').onclick=()=>$('#doctor').classList.remove('open');
 
@@ -530,7 +583,8 @@ loadStatus().then(async()=>{
   // first launch, or something required is missing: show the system check
   const d = await api('/api/doctor').catch(()=>null);
   if(d){ $('#btnDoctor').classList.toggle('bad', !d.ready);
-    if(!d.ready || !localStorage.getItem('doctorSeen')){ localStorage.setItem('doctorSeen','1'); showDoctor(false); } }
+    if(location.hash==='#help') showHelp();
+    else if(!d.ready || !localStorage.getItem('doctorSeen')){ localStorage.setItem('doctorSeen','1'); showDoctor(false); } }
 }).catch(e=>{ $('#status').innerHTML=`<span class="pill bad">${esc(e.message)}</span>`; });
 </script>
 </body>
