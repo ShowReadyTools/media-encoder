@@ -68,6 +68,7 @@ sed -i.bak 's/-lsnappy -lstdc++/-lsnappy -lc++/' configure
   --enable-zlib --enable-bzlib --enable-iconv \
   --enable-libsnappy --enable-libzimg \
   --enable-videotoolbox --enable-audiotoolbox \
+  --extra-libs="-liconv" \
   --extra-version=media-encoder ${FFMPEG_EXTRA_CONFIGURE:-} >/dev/null || { tail -30 ffbuild/config.log; exit 1; }
 make -s -j "$JOBS" >/dev/null
 cd "$ROOT"
@@ -94,5 +95,5 @@ echo "== check"
 "$OUT/bin/ffmpeg" -hide_banner -version | head -1
 "$OUT/bin/ffmpeg" -hide_banner -encoders | grep -E " (hap|prores_ks|prores_videotoolbox|pcm_s16le) " 
 "$OUT/bin/ffmpeg" -hide_banner -filters | grep -E " zscale "
-otool -L "$OUT/bin/ffmpeg" | grep -v -E "/System/Library|/usr/lib/" && { echo "unexpected dylib dependency"; exit 1; } || true
+otool -L "$OUT/bin/ffmpeg" | tail -n +2 | grep -v -E "/System/Library|/usr/lib/" && { echo "unexpected dylib dependency"; exit 1; } || true
 echo "ffmpeg ready in $OUT"
