@@ -23,7 +23,10 @@ def _redirect_output():
     if sys.stdout is not None and sys.stdout.isatty():
         return
     try:
-        log = open(os.path.join(sysutil.logs_dir(), "app.log"), "w", buffering=1, encoding="utf-8")
+        path = os.path.join(sysutil.logs_dir(), "app.log")
+        if os.path.exists(path) and os.path.getsize(path) > 2_000_000:   # keep one old log
+            os.replace(path, path + ".1")
+        log = open(path, "a", buffering=1, encoding="utf-8")
         sys.stdout = sys.stderr = log
     except OSError:
         pass
@@ -68,7 +71,10 @@ def main():
     _redirect_output()
     import server
 
+    import time
     browser_only = "--browser" in sys.argv
+    print(f"\n=== Media Encoder {server.app_version()} started {time.strftime('%Y-%m-%d %H:%M:%S')} "
+          f"args={sys.argv[1:]} frozen={getattr(sys, 'frozen', False)}")
     srv, url = server.start()
     if srv is not None:
         threading.Thread(target=srv.serve_forever, daemon=True, name="http").start()
@@ -80,26 +86,31 @@ def main():
             print("pywebview unavailable, using the browser:", e)
             webview = None
         if webview is not None:
-            window = webview.create_window("Media Encoder", url, width=1400, height=920, min_size=(900, 600),
-                                           background_color="#0e1013")
-
-            def on_closing():
-                n = _running_jobs(server)
-                if n:
-                    return window.create_confirmation_dialog(
-                        "Quit Media Encoder?",
-                        f"{n} job{'s' if n != 1 else ''} still queued or running. Quitting stops "
-                        "them and deletes their unfinished files.")
-                return True
-            window.events.closing += on_closing
             try:
+                window = webview.create_window("Media Encoder", url, width=1400, height=920,
+                                               min_size=(900, 600), background_color="#0e1013")
+
+                def on_closing():
+                    n = _running_jobs(server)
+                    if n:
+                        return window.create_confirmation_dialog(
+                            "Quit Media Encoder?",
+                            f"{n} job{'s' if n != 1 else ''} still queued or running. Quitting stops "
+                            "them and deletes their unfinished files.")
+                    return True
+                window.events.closing += on_closing
+                print("opening the app window (pywebview", getattr(webview, "__version__", "?"), ")")
                 webview.start(private_mode=False,
                               storage_path=os.path.join(sysutil.data_dir(), "webview"))
+                print("app window closed")
                 server.shutdown()
                 return
             except Exception as e:
+                import traceback
                 print("native window failed, using the browser:", e)
+                traceback.print_exc()
 
+    print("opening the UI in the default browser:", "--browser given" if browser_only else "no app window")
     webbrowser.open(url)
     if srv is None:
         return   # another instance serves the UI
