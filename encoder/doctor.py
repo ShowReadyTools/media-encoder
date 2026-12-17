@@ -52,9 +52,11 @@ def run_checks(player_path=None):
         checks.append(_check("notchlc", "NotchLC (optional, Mac only)", OK if nlc else INFO,
                              "nlc-host found." if nlc
                              else "Off. NotchLC needs Notch's free Adobe plugin, which the app can't include.",
-                             "" if nlc else "See 'NotchLC' in the README to set it up."))
+                             "" if nlc else "Personal/test use only. Setup: https://github.com/ShowReadyTools/media-encoder/blob/main/docs/NOTCHLC.md"))
     else:
-        checks.append(_check("notchlc", "NotchLC", INFO, "Mac only for now."))
+        checks.append(_check("notchlc", "NotchLC", INFO,
+                             "Mac only for now. Use Adobe Media Encoder with Notch's free plugin instead.",
+                             "Why, and alternatives: https://github.com/ShowReadyTools/media-encoder/blob/main/docs/NOTCHLC.md"))
 
     if player_path:
         checks.append(_check("player", "Player (mpv, optional)", OK, player_path))

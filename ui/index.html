@@ -245,7 +245,7 @@ async function loadStatus(){
     if(p.group!==g){ g=p.group; const h=document.createElement('div'); h.className='pgroup'; h.textContent=g; pe.appendChild(h); }
     const d=document.createElement('div'); d.className='preset'+(p.id===state.preset?' sel':''); d.dataset.id=p.id;
     const unavailable = (p.family==='notchlc' && !c.notchlc) || (p.family==='hap' && !c.hap);
-    d.innerHTML=`<b>${esc(p.label)}</b><small>${esc(unavailable ? (p.family==='notchlc' ? 'Not available: build notchlc/host first.' : 'Not available: ffmpeg has no HAP encoder.') : p.desc)}</small>`;
+    d.innerHTML=`<b>${esc(p.label)}</b><small>${esc(unavailable ? (p.family==='notchlc' ? (s.is_mac ? 'Needs Notch\'s free plugin (personal/test use). See System check.' : 'Mac only. See System check for alternatives.') : 'Not available: ffmpeg has no HAP encoder. See System check.') : p.desc)}</small>`;
     if(unavailable) d.style.opacity='.45';
     d.onclick=()=>{ if(unavailable){ toast('Preset not available on this machine'); return; } state.preset=p.id; document.querySelectorAll('.preset').forEach(x=>x.classList.toggle('sel',x.dataset.id===p.id)); refreshPlan(); };
     pe.appendChild(d);

@@ -99,6 +99,10 @@ notchlc/host/          NotchLC host (C++): loads the Adobe plugin bundle, drives
 
 ## NotchLC
 
+> **Read [docs/NOTCHLC.md](docs/NOTCHLC.md) first.** NotchLC is Mac-only, needs Notch's free Adobe plugin
+> (downloaded by each user; the app can't include it) and is for personal/test files only. Windows users and
+> paid work: use Adobe Media Encoder with Notch's plugin.
+
 FFmpeg cannot encode NotchLC. The app instead drives the encoder inside the free NotchLC Adobe CC plugin
 through a small native host (`notchlc/host/`, see its README): ffmpeg decodes the source once to 16-bit BGRA
 and pipes frames into `nlc-host`, which uses the plugin's own GPU (Metal) encoder and QuickTime writer.
