@@ -90,6 +90,17 @@
   .modal .foot{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
   .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#222735;border:1px solid var(--line);padding:9px 14px;border-radius:9px;font-size:13px;opacity:0;transition:.2s;pointer-events:none}
   .toast.show{opacity:1}
+  .hint{font-size:12px;color:var(--text);margin-top:4px}
+  .hint::before{content:"→ ";color:var(--accent)}
+  #btnDoctor{margin-left:6px}
+  #btnDoctor.bad{border-color:#6a2f2a;color:var(--danger)}
+  .checks{padding:6px 14px;overflow:auto}
+  .check{display:grid;grid-template-columns:22px 1fr;gap:2px 10px;padding:9px 0;border-bottom:1px solid #1d212a}
+  .check .ic{font-weight:700}
+  .check.ok .ic{color:var(--ok)} .check.fail .ic{color:var(--danger)} .check.warn .ic{color:var(--warn)} .check.info .ic{color:var(--muted)}
+  .check .d{grid-column:2;color:var(--muted);font-size:12px;font-family:var(--mono);word-break:break-all}
+  .check .fix{grid-column:2;font-size:12.5px}
+  .check .fix::before{content:"Fix: ";color:var(--accent)}
   kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--muted)}
 </style>
 </head>
@@ -97,6 +108,7 @@
 <header>
   <h1>Media <span>Encoder</span></h1>
   <div class="status" id="status">loading…</div>
+  <button class="small ghost" id="btnDoctor" title="Check ffmpeg, formats and settings">System check</button>
 </header>
 
 <main>
@@ -187,6 +199,17 @@
     </div>
   </div>
 </div>
+<!-- system check -->
+<div class="modal" id="doctor">
+  <div class="box">
+    <div class="head"><b style="margin-right:auto">System check</b><span class="st" id="dVersion"></span></div>
+    <div class="checks" id="dList"></div>
+    <div class="foot">
+      <span style="color:var(--muted);font-size:12px;margin-right:auto" id="dSummary"></span>
+      <button id="dRecheck">Check again</button><button class="primary" id="dClose">Close</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -194,6 +217,8 @@ const $ = s => document.querySelector(s);
 const state = { status:null, sources:[], preset:'hap_q', jobs:[], browse:{path:'~', sel:new Set(), mode:'files'} };
 const fmtSize = b => b>1e9 ? (b/1e9).toFixed(2)+' GB' : b>1e6 ? (b/1e6).toFixed(1)+' MB' : (b/1e3).toFixed(0)+' kB';
 const fmtTime = s => { if(s==null||isNaN(s)) return ''; s=Math.max(0,Math.round(s)); return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`; };
+const base = p => String(p??'').split(/[\\/]/).filter(Boolean).pop() || String(p??'');
+const trimSep = p => String(p??'').replace(/[\\/]+$/,'');
 const esc = s => String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
 async function api(path, body){ const r = await fetch(path, body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}); const j = await r.json(); if(j && j.error) throw new Error(j.error); return j; }
@@ -212,8 +237,8 @@ async function loadStatus(){
   const c = s.caps;
   $('#status').innerHTML = c.ffmpeg
     ? `<span class="pill">ffmpeg ${esc(c.version||'')}</span><span class="pill ${c.hap?'ok':'bad'}">HAP ${c.hap?'✓':'✗'}</span><span class="pill ${c.prores_ks?'ok':'bad'}">ProRes ${c.prores_ks?'✓':'✗'}</span><span class="pill ${c.videotoolbox_works?'ok':''}">VideoToolbox ${c.videotoolbox_works?'✓':'—'}</span><span class="pill ${c.notchlc?'ok':''}" title="${c.notchlc?'nlc-host built':'build notchlc/host to enable'}">NotchLC ${c.notchlc?'✓':'—'}</span><span class="pill ${s.player?'ok':''}" title="${s.player?'mpv found':'brew install mpv'}">Player ${s.player?'✓':'—'}</span>`
-    : `<span class="pill bad">ffmpeg not found — brew install ffmpeg</span>`;
-  if(c.notes && c.notes.length) toast(c.notes[0]);
+    : `<span class="pill bad">ffmpeg not found — open System check</span>`;
+  if(!s.is_mac) $('#status').querySelectorAll('.pill').forEach(p=>{ if(/VideoToolbox|NotchLC/.test(p.textContent)) p.remove(); });
   // presets
   const pe = $('#presets'); pe.innerHTML=''; let g=null;
   for(const p of s.presets){
@@ -229,7 +254,8 @@ async function loadStatus(){
   fill('#audio_mode', s.audio_modes); fill('#dim_fix', s.dim_fix_modes); fill('#tonemap', s.tonemap_modes||{off:'Off'});
   renderWatch(s.watch); state.player = !!s.player;
   $('#concurrency').value = s.concurrency;
-  if(!s.is_mac){ $('#btnPick').style.display='none'; $('#btnPickFolder').style.display='none'; $('#btnOutDir').textContent='Browse…'; }
+  if(!s.native_picker){ $('#btnPick').style.display='none'; $('#btnPickFolder').style.display='none'; $('#btnOutDir').textContent='Browse…'; }
+  if(s.is_windows) $('#paths').placeholder='Paste file or folder paths here, one per line, then press Add.';
 }
 
 // ---------- sources ----------
@@ -244,10 +270,10 @@ function renderSources(){
   const ul=$('#sources'); ul.innerHTML='';
   for(const s of state.sources){
     const li=document.createElement('li'); li.className='src';
-    if(s.error){ li.innerHTML=`<div class="name">${esc(s.path.split('/').pop())}</div><button class="small ghost danger">✕</button><div class="err">${esc(s.error)}</div>`; }
+    if(s.error){ li.innerHTML=`<div class="name">${esc(base(s.path))}</div><button class="small ghost danger">✕</button><div class="err">${esc(s.error)}</div>${s.hint?`<div class="hint" style="grid-column:1/-1">${esc(s.hint)}</div>`:''}`; }
     else {
       const i=s.info;
-      li.innerHTML=`<div class="name">${esc(i.path.split('/').pop())}</div><span><button class="small ghost" title="play" data-play="1">▶</button> <button class="small ghost danger" title="remove">✕</button></span>
+      li.innerHTML=`<div class="name">${esc(base(i.path))}</div><span><button class="small ghost" title="play" data-play="1">▶</button> <button class="small ghost danger" title="remove">✕</button></span>
         <div class="meta"><span class="chip">${i.width}×${i.height}</span><span class="chip">${(+i.fps).toFixed(3).replace(/\.?0+$/,'')} fps</span>
         <span class="chip">${esc(i.vcodec)}${i.profile&&i.profile!=='unknown'?' '+esc(i.profile):''}</span><span class="chip">${esc(i.pix_fmt)}</span>
         ${i.has_alpha?'<span class="chip alpha">alpha</span>':''}
@@ -270,8 +296,8 @@ async function _refreshPlan(){
     const res = await api('/api/probe', {paths: good.map(s=>s.path), options: options()});
     let out='';
     for(const r of res){
-      if(r.error){ out+=`<b>${esc(r.path.split('/').pop())}</b>\n  ✗ ${esc(r.error)}\n`; continue; }
-      out+=`<b>${esc(r.path.split('/').pop())}</b> → ${esc(r.plan.video_out)}${r.plan.wav_out?`\n  + ${esc(r.plan.wav_out)}`:''}\n`;
+      if(r.error){ out+=`<b>${esc(base(r.path))}</b>\n  ✗ ${esc(r.error)}\n`; continue; }
+      out+=`<b>${esc(base(r.path))}</b> → ${esc(r.plan.video_out)}${r.plan.wav_out?`\n  + ${esc(r.plan.wav_out)}`:''}\n`;
       out+=`  encoder: ${esc(r.plan.encoder)}${r.plan.filters.length?'  filters: '+esc(r.plan.filters.join(',')):''}\n`;
       for(const n of r.plan.notes) out+=`  · ${esc(n)}\n`;
     }
@@ -286,7 +312,7 @@ $('#btnClearSrc').onclick=()=>{ state.sources=[]; renderSources(); refreshPlan()
 $('#btnPick').onclick=async()=>{ try{ const r=await api('/api/pick',{kind:'files'}); await addPaths(r.paths);}catch(e){toast(e.message);} };
 $('#btnPickFolder').onclick=async()=>{ try{ const r=await api('/api/pick',{kind:'folder'}); await addPaths(r.paths);}catch(e){toast(e.message);} };
 $('#btnOutDir').onclick=async()=>{
-  if(state.status && state.status.is_mac){ try{ const r=await api('/api/pick',{kind:'folder'}); if(r.paths[0]){ $('#output_dir').value=r.paths[0].replace(/\/$/,''); refreshPlan(); } }catch(e){toast(e.message);} }
+  if(state.status && state.status.native_picker){ try{ const r=await api('/api/pick',{kind:'folder'}); if(r.paths[0]){ $('#output_dir').value=trimSep(r.paths[0]); refreshPlan(); } }catch(e){toast(e.message);} }
   else openBrowser('folder');
 };
 // drag & drop of Finder items into the textarea: browsers only expose names, not paths, except via text/uri-list in some cases
@@ -294,7 +320,7 @@ const ta=$('#paths');
 ta.addEventListener('dragover',e=>{e.preventDefault(); ta.classList.add('over');});
 ta.addEventListener('dragleave',()=>ta.classList.remove('over'));
 ta.addEventListener('drop',e=>{ ta.classList.remove('over'); const uri=e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain');
-  if(uri){ e.preventDefault(); const lines=uri.split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')).map(l=>l.startsWith('file://')?decodeURIComponent(l.replace(/^file:\/\//,'')):l); addPaths(lines).catch(err=>toast(err.message)); }
+  if(uri){ e.preventDefault(); const lines=uri.split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')).map(l=>l.startsWith('file://')?decodeURIComponent(l.replace(/^file:\/\//,'')).replace(/^\/([A-Za-z]:)/,'$1'):l); addPaths(lines).catch(err=>toast(err.message)); }
   else toast('Browser could not read the file path — use "Add files…" instead.'); });
 
 // ---------- queue ----------
@@ -319,14 +345,15 @@ function renderJobs(){
     if(j.status==='running') stat = `${pct.toFixed(1)}%  ${j.speed||''}${j.eta?'  eta '+fmtTime(j.eta):''}`;
     if(j.status==='done') stat = `done in ${fmtTime(j.elapsed)}${j.used_fallback?' (sw fallback)':''}`;
     if(j.status==='failed') stat = 'failed';
-    const out = j.plan ? j.plan.outputs.map(o=>o.split('/').pop()).join(' + ') : '';
-    tr.innerHTML=`<td class="name">${esc(j.name)}<small>${esc(out)}</small>${j.status==='failed'?`<div class="err-detail">${esc(j.error)}</div>`:''}${j.note&&j.status==='running'?`<small>${esc(j.note)}</small>`:''}</td>
+    const out = j.plan ? j.plan.outputs.map(o=>base(o)).join(' + ') : '';
+    tr.innerHTML=`<td class="name">${esc(j.name)}<small>${esc(out)}</small>${j.status==='failed'?`<div class="err-detail">${esc(j.error)}</div>${j.hint?`<div class="hint">${esc(j.hint)}</div>`:''}`:''}${j.note&&j.status==='running'?`<small>${esc(j.note)}</small>`:''}</td>
       <td>${esc(presetLabel(j.options.preset))}</td>
       <td><div class="bar ${j.status}"><i style="width:${pct}%"></i></div></td>
       <td class="st ${j.status}">${esc(stat)}</td>
       <td class="act">
         ${(j.status==='queued'||j.status==='running')?`<button class="small ghost danger" data-a="cancel">Cancel</button>`:''}
         ${j.status==='done'?`<button class="small ghost" data-a="play" title="play output">▶</button> <button class="small ghost" data-a="reveal">Reveal</button>`:''}
+        ${j.status==='failed'&&j.has_log?`<button class="small ghost" data-a="copylog" title="copy the full error log, e.g. for a bug report">Copy log</button>`:''}
         ${(j.status!=='running')?`<button class="small ghost" data-a="remove" title="remove from list">✕</button>`:''}
       </td>`;
     tr.querySelectorAll('button').forEach(b=>b.onclick=async()=>{
@@ -335,6 +362,7 @@ function renderJobs(){
       if(a==='remove') await api(`/api/jobs/${j.id}/remove`,{});
       if(a==='reveal') await api('/api/reveal',{path:j.plan.video_out});
       if(a==='play') { await playFiles([j.plan.video_out]); return; }
+      if(a==='copylog') { await copyLog(j); return; }
       pollJobs();
     });
     tb.appendChild(tr);
@@ -361,14 +389,47 @@ $('#btnWatchToggle').onclick=async()=>{
   }catch(e){ toast(e.message); }
 };
 $('#btnWatchDir').onclick=async()=>{
-  if(state.status && state.status.is_mac){ try{ const r=await api('/api/pick',{kind:'folder'}); if(r.paths[0]) $('#watch_folder').value=r.paths[0].replace(/\/$/,''); }catch(e){toast(e.message);} }
+  if(state.status && state.status.native_picker){ try{ const r=await api('/api/pick',{kind:'folder'}); if(r.paths[0]) $('#watch_folder').value=trimSep(r.paths[0]); }catch(e){toast(e.message);} }
   else { state.browse.onFolder = p => { $('#watch_folder').value=p; }; openBrowser('folder'); }
 };
 setInterval(async()=>{ if(state.watch && state.watch.enabled){ try{ renderWatch(await api('/api/watch')); }catch(e){} } }, 3000);
 
+async function copyLog(j){
+  try{
+    const r=await api(`/api/jobs/${j.id}/log`);
+    await navigator.clipboard.writeText(r.log);
+    toast('Log copied'+(j.log_path?` (also saved in ${base(j.log_path)})`:''));
+  }catch(e){
+    if(j.log_path){ await api('/api/reveal',{path:j.log_path}).catch(()=>{}); toast('Could not copy; showing the log file instead'); }
+    else toast(e.message);
+  }
+}
+
+// ---------- system check ----------
+async function showDoctor(recheck){
+  try{
+    const d = recheck ? await api('/api/doctor',{}) : await api('/api/doctor');
+    const L=$('#dList'); L.innerHTML='';
+    const icon={ok:'✓',fail:'✗',warn:'!',info:'·'};
+    for(const c of d.checks){
+      const div=document.createElement('div'); div.className='check '+c.status;
+      div.innerHTML=`<span class="ic">${icon[c.status]||'·'}</span><b>${esc(c.label)}</b>${c.detail?`<div class="d">${esc(c.detail)}</div>`:''}${c.fix?`<div class="fix">${esc(c.fix)}</div>`:''}`;
+      L.appendChild(div);
+    }
+    $('#dSummary').textContent = !d.ready ? 'Media Encoder can\'t encode until the ✗ items are fixed.' : d.problems ? 'Ready. Some optional features are off.' : 'All set.';
+    $('#dVersion').textContent = state.status ? 'version '+state.status.version : '';
+    $('#btnDoctor').classList.toggle('bad', !d.ready);
+    $('#doctor').classList.add('open');
+    if(recheck) await loadStatus();
+  }catch(e){ toast(e.message); }
+}
+$('#btnDoctor').onclick=()=>showDoctor(false);
+$('#dRecheck').onclick=()=>showDoctor(true);
+$('#dClose').onclick=()=>$('#doctor').classList.remove('open');
+
 // ---------- player ----------
 async function playFiles(paths){
-  if(!state.player){ toast('Player not installed — run: brew install mpv'); return; }
+  if(!state.player){ toast('Player (mpv) not installed — see System check'); return; }
   try{ await api('/api/play',{paths}); }catch(e){ toast(e.message); }
 }
 
@@ -403,7 +464,13 @@ $('#bOk').onclick=()=>{
   else addPaths([...state.browse.sel]).catch(e=>toast(e.message));
 };
 
-loadStatus().then(pollJobs).catch(e=>{ $('#status').innerHTML=`<span class="pill bad">${esc(e.message)}</span>`; });
+loadStatus().then(async()=>{
+  pollJobs();
+  // first launch, or something required is missing: show the system check
+  const d = await api('/api/doctor').catch(()=>null);
+  if(d){ $('#btnDoctor').classList.toggle('bad', !d.ready);
+    if(!d.ready || !localStorage.getItem('doctorSeen')){ localStorage.setItem('doctorSeen','1'); showDoctor(false); } }
+}).catch(e=>{ $('#status').innerHTML=`<span class="pill bad">${esc(e.message)}</span>`; });
 </script>
 </body>
 </html>

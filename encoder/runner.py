@@ -1,11 +1,14 @@
 """Run an ffmpeg plan with progress reporting and cancellation."""
 import os
-import signal
 import subprocess
 import threading
 import time
 
+from .errors import explain
+from .sysutil import no_window_kwargs, popen_kwargs, stop_process
 from .tools import clean_env
+
+TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
 
 class RunResult:
@@ -17,6 +20,7 @@ class RunResult:
         self.elapsed = 0.0
         self.used_fallback = False
         self.outputs = []
+        self.hint = ""          # plain-language explanation of the error, if we recognise it
 
 
 def _parse_progress(line, state):
@@ -51,6 +55,24 @@ def _parse_progress(line, state):
         state["stage"] = v   # 'continue' | 'end'
 
 
+def _cancel_watch(procs, cancel_event, flag):
+    """Stop `procs` as soon as cancel is pressed, without waiting for ffmpeg's next
+    progress line (an 8K ProRes 4444 frame can take seconds)."""
+    if cancel_event is None:
+        return None
+
+    def loop():
+        while any(p.poll() is None for p in procs):
+            if cancel_event.wait(0.2):
+                flag.append(True)
+                for p in procs:
+                    stop_process(p)
+                return
+    t = threading.Thread(target=loop, daemon=True)
+    t.start()
+    return t
+
+
 def run(args, duration, on_progress=None, cancel_event=None, fallback_args=None):
     """Run ffmpeg. `duration` in seconds is used to compute percent."""
     res = RunResult()
@@ -73,6 +95,7 @@ def run(args, duration, on_progress=None, cancel_event=None, fallback_args=None)
                 on_progress({"note": "Hardware encoder failed, retrying with software encoder.", "percent": 0})
             continue
         res.error = _short_error(err)
+        res.hint = explain(err)
     res.elapsed = time.time() - t0
     return res
 
@@ -85,8 +108,8 @@ def _short_error(stderr):
 
 
 def _run_once(args, duration, on_progress, cancel_event):
-    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            bufsize=1, start_new_session=True, env=clean_env())
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            bufsize=1, env=clean_env(), **TEXT, **popen_kwargs())
     state = {"out_time": 0.0, "frame": 0, "fps": 0.0, "speed": "", "size": 0, "stage": ""}
     err_buf = []
 
@@ -96,17 +119,13 @@ def _run_once(args, duration, on_progress, cancel_event):
     t = threading.Thread(target=read_err, daemon=True)
     t.start()
 
-    cancelled = False
+    stopped = []
+    _cancel_watch([proc], cancel_event, stopped)
     last_emit = 0.0
     t_start = time.time()
     try:
         for line in proc.stdout:
-            if cancel_event is not None and cancel_event.is_set():
-                cancelled = True
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except Exception:
-                    proc.terminate()
+            if stopped:
                 break
             _parse_progress(line, state)
             now = time.time()
@@ -127,6 +146,7 @@ def _run_once(args, duration, on_progress, cancel_event):
         pass
     proc.wait()
     t.join(timeout=2)
+    cancelled = bool(stopped)
     if cancelled:
         return -1, "".join(err_buf), True
     return proc.returncode, "".join(err_buf), False
@@ -140,15 +160,16 @@ def run_pipeline(pipeline, duration, nb_frames, on_progress=None, cancel_event=N
     env = clean_env()
     try:
         if pipeline.get("pre"):
-            pre = subprocess.run(pipeline["pre"], capture_output=True, text=True, env=env)
+            pre = subprocess.run(pipeline["pre"], capture_output=True, env=env, **TEXT, **no_window_kwargs())
             if pre.returncode != 0:
                 res.error = _short_error(pre.stderr) or "audio extraction failed"
+                res.hint = explain(pre.stderr)
                 res.stderr = pre.stderr
                 return res
         prod = subprocess.Popen(pipeline["producer"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env=env, start_new_session=True)
+                                env=env, **popen_kwargs())
         cons = subprocess.Popen(pipeline["consumer"], stdin=prod.stdout, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.PIPE, text=True, bufsize=1, env=env, start_new_session=True)
+                                stderr=subprocess.PIPE, bufsize=1, env=env, **TEXT, **popen_kwargs())
         prod.stdout.close()   # let the consumer own the read end
 
         prod_err = []
@@ -159,17 +180,12 @@ def run_pipeline(pipeline, duration, nb_frames, on_progress=None, cancel_event=N
         t.start()
 
         cons_err = []
-        cancelled = False
+        stopped = []
+        _cancel_watch([prod, cons], cancel_event, stopped)
         last_emit = 0.0
         for line in cons.stderr:
             cons_err.append(line)
-            if cancel_event is not None and cancel_event.is_set():
-                cancelled = True
-                for p in (prod, cons):
-                    try:
-                        os.killpg(p.pid, signal.SIGTERM)
-                    except Exception:
-                        p.terminate()
+            if stopped:
                 break
             if line.startswith("frame="):
                 try:
@@ -190,13 +206,14 @@ def run_pipeline(pipeline, duration, nb_frames, on_progress=None, cancel_event=N
         t.join(timeout=2)
         res.returncode = cons.returncode
         res.stderr = "".join(cons_err) + "".join(prod_err)
-        if cancelled:
+        if stopped:
             res.error = "Cancelled"
         elif cons.returncode == 0 and prod.returncode == 0:
             res.ok = True
         else:
             tail = [l for l in cons_err if "FAILED" in l or "error" in l.lower()]
             res.error = (tail[-1].strip() if tail else "") or _short_error("".join(prod_err)) or "pipeline failed"
+            res.hint = explain(res.stderr)
     except Exception as e:
         res.error = str(e)
     finally:

@@ -6,8 +6,12 @@ import uuid
 from typing import Dict, List
 
 from .command import build_plan
+from .errors import explain
 from .probe import probe
+from .sysutil import logs_dir
 from . import runner
+
+LOG_KEEP = 200_000   # characters of ffmpeg output kept per failed job
 
 
 class Job:
@@ -24,6 +28,9 @@ class Job:
         self.size = 0
         self.note = ""
         self.error = ""
+        self.hint = ""               # plain-language explanation of `error`
+        self.log = ""                # command + ffmpeg output of a failed job
+        self.log_path = None
         self.info = None
         self.plan = None
         self.created = time.time()
@@ -38,6 +45,7 @@ class Job:
             "options": self.options, "status": self.status, "percent": self.percent,
             "frame": self.frame, "fps": self.fps, "speed": self.speed, "eta": self.eta,
             "size": self.size, "note": self.note, "error": self.error,
+            "hint": self.hint, "has_log": bool(self.log), "log_path": self.log_path,
             "info": self.info.to_dict() if self.info else None,
             "plan": self.plan.to_dict() if self.plan else None,
             "created": self.created, "started": self.started, "finished": self.finished,
@@ -78,6 +86,7 @@ class JobQueue:
         except Exception as e:
             job.status = "failed"
             job.error = str(e)
+            job.hint = explain(str(e))
             job.finished = time.time()
         with self.lock:
             self.jobs[job.id] = job
@@ -179,8 +188,44 @@ class JobQueue:
             else:
                 job.status = "failed"
                 job.error = res.error
+                job.hint = res.hint
                 job.note = res.stderr[-2000:]
+                self._keep_log(job, res.stderr)
         except Exception as e:
             job.status = "failed"
             job.error = str(e)
+            job.hint = explain(str(e))
+            self._keep_log(job, repr(e))
         job.finished = time.time()
+
+
+    def log(self, job_id):
+        with self.lock:
+            j = self.jobs.get(job_id)
+            return j.log if j else None
+
+    @staticmethod
+    def _keep_log(job, output):
+        """Keep the command and ffmpeg output of a failed job, in memory and in the logs folder."""
+        import shlex
+        cmds = []
+        if job.plan is not None:
+            if job.plan.pipeline:
+                for k in ("pre", "producer", "consumer"):
+                    if job.plan.pipeline.get(k):
+                        cmds.append(f"{k}: " + shlex.join(job.plan.pipeline[k]))
+            elif job.plan.args:
+                cmds.append(shlex.join(job.plan.args))
+        text = (f"Media Encoder job {job.id}\nsource: {job.path}\npreset: {job.options.get('preset')}\n"
+                f"error: {job.error}\n" + (f"hint: {job.hint}\n" if job.hint else "")
+                + "\n".join(cmds) + "\n\n" + (output or "")[-LOG_KEEP:])
+        job.log = text
+        try:
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            base = os.path.splitext(os.path.basename(job.path))[0][:60]
+            path = os.path.join(logs_dir(), f"{stamp}_{base}_{job.id}.log")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            job.log_path = path
+        except OSError:
+            pass

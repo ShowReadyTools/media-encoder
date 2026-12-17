@@ -24,6 +24,16 @@ python3 server.py --port 9000 --concurrency 3
 
 Close the terminal window (or Ctrl+C) to quit.
 
+## System check
+
+On first launch (and any time from **System check**, top right) the app shows what it found: which ffmpeg it uses,
+whether HAP, ProRes, hardware ProRes, HDR→SDR, NotchLC and the player are available, and how to fix anything missing.
+
+Settings, watch-folder state and error logs live in a per-user folder, not next to the app:
+`~/Library/Application Support/Media Encoder` (macOS), `%APPDATA%\Media Encoder` (Windows),
+`~/.local/share/media-encoder` (Linux). Set `MEDIA_ENCODER_HOME` to use another folder.
+A failed job shows a plain-language hint and a **Copy log** button; the same log is saved in `logs/` there.
+
 ## Using the UI
 
 1. **Sources** — "Add files…" / "Add folder…" (native macOS picker), or paste paths into the box. Folders add every media file inside.

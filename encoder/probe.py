@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, asdict
 from fractions import Fraction
 from typing import Optional, List
 
+from .sysutil import no_window_kwargs
 from .tools import ffprobe_path, clean_env
 
 ALPHA_PIX_FMTS_HINTS = ("rgba", "argb", "abgr", "bgra", "yuva", "gbrap", "ya8", "ya16", "pal8", "rgba64", "bgra64", "ayuv")
@@ -95,7 +96,8 @@ def probe(path: str) -> MediaInfo:
     if not os.path.isfile(path):
         raise FileNotFoundError(path)
     args = [fp, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path]
-    r = subprocess.run(args, capture_output=True, text=True, timeout=120, env=clean_env())
+    r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=120, env=clean_env(), **no_window_kwargs())
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "ffprobe failed")
     data = json.loads(r.stdout or "{}")
