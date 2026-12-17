@@ -1,0 +1,8 @@
+{
+  "name": "APP_NAME",
+  "description": "One-line description shown in the catalog.",
+  "category": "Media",
+  "platforms": ["macOS"],
+  "maintainers": ["MAINTAINER"],
+  "status": "beta"
+}

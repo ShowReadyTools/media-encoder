@@ -1,0 +1,26 @@
+# Build output: releases are built by CI, never committed
+dist/
+build/
+*.app/
+*.dmg
+*.pkg
+*.exe
+*.msi
+*.dll
+*.dylib
+*.so
+*.zip
+
+# Local settings and secrets
+.env
+*.local.json
+settings.local.*
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+.venv/
+node_modules/

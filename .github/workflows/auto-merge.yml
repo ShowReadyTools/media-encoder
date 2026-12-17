@@ -1,0 +1,24 @@
+# Turns on GitHub auto-merge for every non-draft PR. Nothing merges early:
+# the ruleset still requires green CI and the maintainer's approval, and the
+# PR merges by itself the moment both are in.
+#
+# Safe on pull_request_target because it never checks out or runs PR code.
+name: Auto-merge
+
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  enable:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh pr merge --auto --squash "$PR_URL" --repo "${{ github.repository }}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}

@@ -1,0 +1,90 @@
+# Push a tag like v1.2.0 and this builds the app from source and publishes a
+# GitHub Release with the zips, checksums and notes generated from merged PRs.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [macos-latest]   # keep in step with ci.yml
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Test
+        shell: bash
+        run: bash ./scripts/test.sh
+
+      - name: Build
+        shell: bash
+        env:
+          APP_VERSION: ${{ github.ref_name }}
+          # Optional macOS signing/notarization: see docs/SIGNING.md
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+        run: bash ./scripts/build.sh
+
+      - name: Package
+        shell: bash
+        run: |
+          app="$(jq -r .name app.json)"
+          case "${{ runner.os }}" in
+            macOS) plat="macos-$(uname -m)";;
+            Windows) plat="windows-x64";;
+            *) plat="linux-$(uname -m)";;
+          esac
+          mkdir -p release
+          zip_name="${app// /-}-${{ github.ref_name }}-${plat}.zip"
+          cd dist
+          entries=(*)
+          if [ "${{ runner.os }}" = "macOS" ] && [ ${#entries[@]} -eq 1 ]; then
+            # ditto keeps .app bundle metadata, symlinks and permissions intact
+            ditto -c -k --keepParent "${entries[0]}" "../release/${zip_name}"
+          elif command -v zip >/dev/null; then
+            zip -qry "../release/${zip_name}" .
+          else
+            7z a -tzip "../release/${zip_name}" . >/dev/null
+          fi
+          cd ..
+          ls -la release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: release/
+
+  publish:
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease";; esac   # v1.2.0-beta.1
+          gh release create "$TAG" release/* \
+            --repo "${{ github.repository }}" \
+            --title "$TAG" --generate-notes $prerelease

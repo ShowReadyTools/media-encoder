@@ -1,0 +1,58 @@
+# Builds and tests every pull request and every push to main.
+# The ruleset requires the "ci-ok" check, so a red build can't be merged.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Add windows-latest / ubuntu-latest here if the app supports them.
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Refuse committed binaries
+        shell: bash
+        run: bash ./scripts/check-no-binaries.sh
+
+      - name: Test
+        shell: bash
+        run: bash ./scripts/test.sh
+
+      - name: Build
+        shell: bash
+        run: bash ./scripts/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.os }}
+          path: dist/
+          retention-days: 7
+
+  # One stable check name for the ruleset, however many OSes the matrix has.
+  ci-ok:
+    if: always()
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All builds passed
+        run: |
+          if [ "${{ needs.build.result }}" != "success" ]; then
+            echo "Build result: ${{ needs.build.result }}"; exit 1
+          fi

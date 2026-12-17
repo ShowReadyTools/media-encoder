@@ -1,0 +1,45 @@
+# Optional AI review on each PR. Off until the org variable
+# ENABLE_CLAUDE_REVIEW is "true" and the org secret ANTHROPIC_API_KEY exists.
+# GitHub hides secrets from PRs opened from forks, so this reviews PRs from
+# branches inside the repo (org members) only.
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+jobs:
+  review:
+    if: >-
+      vars.ENABLE_CLAUDE_REVIEW == 'true' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Review this pull request. Read CONTRIBUTING.md first and flag any rule it breaks
+            (binaries, secrets, personal paths, unrelated changes bundled together).
+            Then look for bugs, security problems, and anything that would break
+            existing users. Be brief and concrete; skip style nitpicks.
+
+            The PR branch is already checked out in the working directory.
+            Use `gh pr comment` for the summary and
+            `mcp__github_inline_comment__create_inline_comment` (with `confirmed: true`)
+            for specific lines. Only post GitHub comments.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
