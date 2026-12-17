@@ -332,6 +332,16 @@ ta.addEventListener('drop',e=>{ ta.classList.remove('over'); if(window.pywebview
   if(uri){ e.preventDefault(); const lines=uri.split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')).map(l=>l.startsWith('file://')?decodeURIComponent(l.replace(/^file:\/\//,'')).replace(/^\/([A-Za-z]:)/,'$1'):l); addPaths(lines).catch(err=>toast(err.message)); }
   else toast('Browser could not read the file path — use "Add files…" instead.'); });
 
+// Never let a drop navigate away or make the browser "download" (copy) the file.
+// In the desktop app the window passes the real paths to addDroppedPaths() below; a plain
+// browser tab can't see where a file lives, so explain that instead.
+document.addEventListener('dragover', e=>{ e.preventDefault(); });
+document.addEventListener('drop', e=>{
+  e.preventDefault();
+  if(window.pywebview || e.target===ta) return;
+  if(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length)
+    toast('In a browser tab, use "Add files…" or paste the path. Drag and drop works in the Media Encoder app window.');
+});
 window.addDroppedPaths = paths => addPaths(paths).catch(e=>toast(e.message));
 
 // ---------- my presets (saved settings) ----------
