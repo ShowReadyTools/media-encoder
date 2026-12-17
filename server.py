@@ -9,7 +9,6 @@ import json
 import mimetypes
 import shutil
 import os
-import platform
 import subprocess
 import sys
 import threading
@@ -20,6 +19,12 @@ from urllib.parse import urlparse, parse_qs, unquote
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+from encoder import sysutil                        # noqa: E402
+from encoder.sysutil import IS_MAC, IS_WINDOWS      # noqa: E402
+from encoder.doctor import run_checks               # noqa: E402
+from encoder.errors import explain                  # noqa: E402
+from encoder import tools as _tools                 # noqa: E402
+
 from encoder.tools import capabilities            # noqa: E402
 from encoder.presets import list_presets, AUDIO_MODES, DIM_FIX_MODES, DEFAULT_OPTIONS  # noqa: E402
 from encoder.probe import probe                    # noqa: E402
@@ -28,8 +33,9 @@ from encoder.queue import JobQueue                 # noqa: E402
 from encoder.watch import Watcher                  # noqa: E402
 from encoder.presets import TONEMAP_MODES          # noqa: E402
 
-UI_DIR = os.path.join(HERE, "ui")
-IS_MAC = platform.system() == "Darwin"
+APP_ROOT = sysutil.app_root()
+UI_DIR = os.path.join(APP_ROOT, "ui")
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 MEDIA_EXT = {".mov", ".mp4", ".m4v", ".mxf", ".avi", ".mkv", ".webm", ".mts", ".m2ts", ".ts", ".wmv",
              ".mpg", ".mpeg", ".flv", ".prores", ".dv", ".r3d", ".braw", ".gif", ".png", ".jpg", ".jpeg",
              ".tif", ".tiff", ".exr", ".dpx", ".wav", ".aif", ".aiff"}
@@ -62,28 +68,12 @@ def expand_paths(paths):
     return res
 
 
-def mac_choose(kind="files"):
-    """Native macOS file/folder picker via AppleScript. Returns list of POSIX paths."""
-    if not IS_MAC:
-        raise RuntimeError("Native picker only available on macOS; type or paste paths instead.")
-    if kind == "folder":
-        script = 'set f to choose folder with prompt "Choose output folder"\nreturn POSIX path of f'
-    else:
-        script = ('set fs to choose file with prompt "Choose media files" with multiple selections allowed\n'
-                  'set out to ""\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out')
-    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
-    if r.returncode != 0:
-        if "User canceled" in r.stderr or "(-128)" in r.stderr:
-            return []
-        raise RuntimeError(r.stderr.strip())
-    return [l for l in r.stdout.splitlines() if l.strip()]
-
-
-PLAYER_DIR = os.path.join(HERE, "player")
+PLAYER_DIR = os.path.join(APP_ROOT, "player")
 
 
 def mpv_path():
-    for p in (os.environ.get("MPV"), "/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", shutil.which("mpv")):
+    for p in (os.environ.get("MPV"), "/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", shutil.which("mpv"),
+              os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "mpv.exe") if IS_WINDOWS else None):
         if p and os.path.isfile(p):
             return p
     return None
@@ -95,7 +85,8 @@ def player_available():
 
 def mpv_version(mpv):
     try:
-        out = subprocess.run([mpv, "--version"], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run([mpv, "--version"], capture_output=True, text=True, timeout=10,
+                             **sysutil.no_window_kwargs()).stdout
         import re
         m = re.search(r"mpv v?(\d+)\.(\d+)", out)
         return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
@@ -106,39 +97,31 @@ def mpv_version(mpv):
 def play(paths):
     mpv = mpv_path()
     if not mpv:
-        raise RuntimeError("mpv not installed: brew install mpv")
+        raise RuntimeError("mpv not installed: " + ("brew install mpv" if IS_MAC else "see https://mpv.io/installation/"))
     paths = [p for p in paths if p]
     if not paths:
         raise ValueError("no file")
     ver = mpv_version(mpv)
     # alpha-over-checkerboard: --alpha=blend-tiles (<=0.37) was replaced by --background=tiles (>=0.38)
     alpha_opt = "--background=tiles" if ver >= (0, 38) else "--alpha=blend-tiles"
-    log = open(os.path.join(PLAYER_DIR, "mpv.log"), "w")
+    log_path = os.path.join(sysutil.logs_dir(), "mpv.log")
+    log = open(log_path, "w")
     args = [mpv, "--no-config", "--script=" + os.path.join(PLAYER_DIR, "info_panel.lua"),
             "--input-conf=" + os.path.join(PLAYER_DIR, "config", "input.conf"),
             "--keep-open=yes", "--force-window=yes", alpha_opt, "--osd-level=1", "--osd-font-size=26",
             "--hwdec=auto-safe", "--tone-mapping=hable", "--autofit-larger=90%x90%",
-            "--screenshot-format=png", "--screenshot-high-bit-depth=yes", "--screenshot-directory=" + os.path.expanduser("~/Desktop"),
+            "--screenshot-format=png", "--screenshot-high-bit-depth=yes", "--screenshot-directory=" + os.path.join(os.path.expanduser("~"), "Desktop"),
             "--title=Media Player - ${filename}"] + paths
     env = {k: v for k, v in os.environ.items() if not k.startswith("DYLD_")}
-    proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=env)
+    proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env, **sysutil.popen_kwargs())
     import time as _t
     _t.sleep(1.5)
     if proc.poll() is not None and proc.returncode != 0:
         log.close()
-        with open(os.path.join(PLAYER_DIR, "mpv.log")) as f:
+        with open(log_path) as f:
             tail = [l.strip() for l in f.readlines() if l.strip()][-3:]
         raise RuntimeError("mpv exited: " + (" | ".join(tail) or f"code {proc.returncode}"))
     return {"ok": True, "mpv": mpv, "version": ver}
-
-
-def reveal(path):
-    if IS_MAC:
-        subprocess.Popen(["open", "-R", path])
-    elif platform.system() == "Windows":
-        subprocess.Popen(["explorer", "/select,", path])
-    else:
-        subprocess.Popen(["xdg-open", os.path.dirname(path)])
 
 
 def browse(path):
@@ -164,7 +147,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "MediaEncoder/0.1"
 
     def log_message(self, fmt, *args):  # quieter log
-        if "/api/jobs" in (args[0] if args else "") and "GET" in (args[0] if args else ""):
+        first = str(args[0]) if args else ""
+        if "/api/jobs" in first and "GET" in first:
             return
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
@@ -200,8 +184,29 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _local_only(self):
+        """Refuse requests that don't come from this app's own page.
+
+        The server listens on 127.0.0.1 only, but any web page open in the browser could
+        still send it requests (or reach it through DNS rebinding). Requests must name a
+        local Host, and requests a browser marks with an Origin must come from our origin.
+        """
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        if host not in LOCAL_HOSTS:
+            self.send_error(403, "Forbidden host")
+            return False
+        origin = self.headers.get("Origin")
+        if origin:   # includes "null", which sandboxed frames send
+            o = urlparse(origin)
+            if o.hostname not in ("127.0.0.1", "localhost", "::1") or o.port != self.server.server_address[1]:
+                self.send_error(403, "Forbidden origin")
+                return False
+        return True
+
     # ---- routes ----
     def do_GET(self):
+        if not self._local_only():
+            return
         u = urlparse(self.path)
         q = parse_qs(u.query)
         try:
@@ -212,10 +217,18 @@ class Handler(BaseHTTPRequestHandler):
                                    "dim_fix_modes": DIM_FIX_MODES, "defaults": DEFAULT_OPTIONS,
                                    "tonemap_modes": TONEMAP_MODES, "watch": WATCH.status(),
                                    "player": player_available(),
-                                   "is_mac": IS_MAC, "home": os.path.expanduser("~"),
+                                   "is_mac": IS_MAC, "is_windows": IS_WINDOWS,
+                                   "native_picker": sysutil.has_native_picker(),
+                                   "sep": os.sep, "home": os.path.expanduser("~"),
+                                   "version": app_version(), "data_dir": sysutil.data_dir(),
                                    "concurrency": QUEUE.concurrency, "cpu_count": os.cpu_count()})
             if u.path == "/api/jobs":
                 return self._json(QUEUE.list())
+            if u.path.startswith("/api/jobs/") and u.path.endswith("/log"):
+                log = QUEUE.log(u.path.split("/")[3])
+                return self._json({"log": log} if log is not None else {"error": "not found"}, 200 if log is not None else 404)
+            if u.path == "/api/doctor":
+                return self._json(run_checks(mpv_path()))
             if u.path.startswith("/api/jobs/"):
                 j = QUEUE.get(u.path.split("/")[3])
                 return self._json(j if j else {"error": "not found"}, 200 if j else 404)
@@ -232,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 500)
 
     def do_POST(self):
+        if not self._local_only():
+            return
         u = urlparse(self.path)
         try:
             body = self._body()
@@ -244,7 +259,7 @@ class Handler(BaseHTTPRequestHandler):
                         plan = build_plan(info, body.get("options") or {})
                         res.append({"path": p, "info": info.to_dict(), "plan": plan.to_dict()})
                     except Exception as e:
-                        res.append({"path": p, "error": str(e)})
+                        res.append({"path": p, "error": str(e), "hint": explain(str(e))})
                 return self._json(res)
             if u.path == "/api/jobs":
                 paths = expand_paths(body.get("paths", []))
@@ -260,9 +275,12 @@ class Handler(BaseHTTPRequestHandler):
                 QUEUE.clear_finished()
                 return self._json({"ok": True})
             if u.path == "/api/pick":
-                return self._json({"paths": mac_choose(body.get("kind", "files"))})
+                return self._json({"paths": sysutil.choose(body.get("kind", "files"))})
+            if u.path == "/api/doctor":
+                _tools.refresh()
+                return self._json(run_checks(mpv_path()))
             if u.path == "/api/reveal":
-                reveal(body["path"])
+                sysutil.reveal(body["path"])
                 return self._json({"ok": True})
             if u.path == "/api/settings":
                 if "concurrency" in body:
@@ -281,17 +299,42 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 500)
 
 
-def main():
-    global QUEUE
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--concurrency", type=int, default=2)
-    ap.add_argument("--no-browser", action="store_true")
-    a = ap.parse_args()
-    global WATCH
-    QUEUE = JobQueue(concurrency=a.concurrency)
-    WATCH = Watcher(QUEUE, os.path.join(HERE, "watch_state.json"))
+def app_version():
+    """Version written by scripts/build.sh into VERSION; 'dev' when run from source."""
+    try:
+        with open(os.path.join(APP_ROOT, "VERSION")) as f:
+            return f.read().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+def start(host="127.0.0.1", port=8765, concurrency=2):
+    """Create the queue and bind the HTTP server.
+
+    Returns (server, url), or (None, url) if Media Encoder is already running there.
+    The caller runs server.serve_forever() (the desktop app does that in a thread).
+    """
+    global QUEUE, WATCH
+    import urllib.request
+    srv = None
+    for _ in range(10):
+        try:
+            srv = ThreadingHTTPServer((host, port), Handler)
+            break
+        except OSError:
+            # is it one of ours already running? then just show it
+            try:
+                with urllib.request.urlopen(f"http://{host}:{port}/api/status", timeout=2) as r:
+                    if b'"presets"' in r.read():
+                        return None, f"http://{host}:{port}/"
+            except Exception:
+                pass
+            print(f"port {port} busy, trying {port + 1}")
+            port += 1
+    if srv is None:
+        raise RuntimeError("could not bind a local port")
+    QUEUE = JobQueue(concurrency=concurrency)
+    WATCH = Watcher(QUEUE, sysutil.data_file("watch_state.json", legacy=os.path.join(HERE, "watch_state.json")))
     caps = capabilities()
     print(f"ffmpeg: {caps['ffmpeg']} ({caps['version']})  HAP={caps['hap']}  prores_ks={caps['prores_ks']}  "
           f"VideoToolbox={caps['videotoolbox_works']}")
@@ -299,36 +342,35 @@ def main():
         print("  other ffmpeg builds found:", ", ".join(f for f in caps["all_found"] if f != caps["ffmpeg"]))
     for n in caps["notes"]:
         print("  note:", n)
-    import urllib.request
-    srv = None
-    port = a.port
-    for attempt in range(10):
-        try:
-            srv = ThreadingHTTPServer((a.host, port), Handler)
-            break
-        except OSError:
-            # is it one of ours already running? then just show it and leave
-            try:
-                with urllib.request.urlopen(f"http://{a.host}:{port}/api/status", timeout=2) as r:
-                    if b'"presets"' in r.read():
-                        url = f"http://{a.host}:{port}/"
-                        print(f"Media Encoder is already running at {url} — opening it. (Quit the other window to restart.)")
-                        if not a.no_browser:
-                            webbrowser.open(url)
-                        return
-            except Exception:
-                pass
-            print(f"port {port} busy, trying {port + 1}")
-            port += 1
+    return srv, f"http://{host}:{srv.server_address[1]}/"
+
+
+def shutdown():
+    """Stop running jobs (used when the app window closes)."""
+    if QUEUE is not None:
+        QUEUE.cancel_all()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--concurrency", type=int, default=2)
+    ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args()
+    srv, url = start(a.host, a.port, a.concurrency)
     if srv is None:
-        print("could not bind a port"); return
-    url = f"http://{a.host}:{port}/"
+        print(f"Media Encoder is already running at {url} — opening it. (Quit the other window to restart.)")
+        if not a.no_browser:
+            webbrowser.open(url)
+        return
     print(f"Media Encoder UI: {url}   (Ctrl+C to quit)")
     if not a.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
+        shutdown()
         print("\nbye")
 
 

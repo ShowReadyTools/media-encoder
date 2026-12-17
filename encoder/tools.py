@@ -2,23 +2,48 @@
 
 Several ffmpeg builds may exist on a machine; Homebrew's plain `ffmpeg` no longer
 includes libsnappy (so no HAP encoder) while `ffmpeg-full` does, keg-only under
-/opt/homebrew/opt/ffmpeg-full. We scan all candidates and prefer a HAP-capable one.
+/opt/homebrew/opt/ffmpeg-full. Packaged builds of the app carry their own ffmpeg in
+vendor/ffmpeg/bin. We scan all candidates and prefer a HAP-capable one; among equally
+capable builds the bundled one wins, so every install runs the tested ffmpeg.
 """
 import os
-import shutil
 import subprocess
 import tempfile
 from functools import lru_cache
 
-CANDIDATE_DIRS = [
-    "/opt/homebrew/opt/ffmpeg-full/bin",   # Homebrew ffmpeg-full (Apple Silicon), keg-only
-    "/usr/local/opt/ffmpeg-full/bin",      # Homebrew ffmpeg-full (Intel), keg-only
-    "/opt/homebrew/bin",                   # Homebrew (Apple Silicon)
-    "/usr/local/bin",                      # Homebrew (Intel) / manual installs
-    "/opt/local/bin",                      # MacPorts
-    os.path.expanduser("~/bin"),
-    os.path.expanduser("~/.local/bin"),
-]
+from .sysutil import IS_MAC, IS_WINDOWS, app_root, exe, no_window_kwargs
+
+BUNDLED_DIR = os.path.join(app_root(), "vendor", "ffmpeg", "bin")
+
+if IS_WINDOWS:
+    _local = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~\\AppData\\Local")
+    CANDIDATE_DIRS = [
+        BUNDLED_DIR,
+        os.path.join(_local, "Microsoft", "WinGet", "Links"),   # winget install ffmpeg
+        os.path.expanduser("~\\scoop\\shims"),                 # scoop install ffmpeg
+        "C:\\ProgramData\\chocolatey\\bin",                     # choco install ffmpeg
+        "C:\\ffmpeg\\bin",
+    ]
+else:
+    CANDIDATE_DIRS = [
+        BUNDLED_DIR,
+        "/opt/homebrew/opt/ffmpeg-full/bin",   # Homebrew ffmpeg-full (Apple Silicon), keg-only
+        "/usr/local/opt/ffmpeg-full/bin",      # Homebrew ffmpeg-full (Intel), keg-only
+        "/opt/homebrew/bin",                   # Homebrew (Apple Silicon)
+        "/usr/local/bin",                      # Homebrew (Intel) / manual installs
+        "/opt/local/bin",                      # MacPorts
+        os.path.expanduser("~/bin"),
+        os.path.expanduser("~/.local/bin"),
+    ]
+
+
+def install_hint():
+    """One line telling the user how to get a HAP-capable ffmpeg on this OS."""
+    if IS_MAC:
+        return "Install a HAP-capable ffmpeg: brew install ffmpeg-full (plain 'ffmpeg' has no HAP)."
+    if IS_WINDOWS:
+        return "Install ffmpeg: winget install Gyan.FFmpeg (the 'full' build includes HAP)."
+    return "Install an ffmpeg built with libsnappy (HAP), e.g. a BtbN static build."
 
 
 def clean_env():
@@ -34,13 +59,15 @@ def clean_env():
 
 
 def _run(args, timeout=30):
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=clean_env())
+    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, env=clean_env(), **no_window_kwargs())
 
 
 def _candidates(name):
     """All executables called `name`, in preference order, de-duplicated by real path."""
     paths = []
-    env = os.environ.get(name.upper())
+    name = exe(name)
+    env = os.environ.get(name.upper().replace(".EXE", ""))
     if env:
         paths.append(env)
     for d in CANDIDATE_DIRS:
@@ -69,6 +96,14 @@ def _encoders(ff):
         if len(parts) >= 2 and parts[0][0] in "VAS" and len(parts[0]) == 6 and parts[1] != "=":
             names.append(parts[1])
     return names
+
+
+def _has_filter(ff, name):
+    try:
+        out = _run([ff, "-hide_banner", "-filters"]).stdout
+    except Exception:
+        return False
+    return any(len(l.split()) >= 2 and l.split()[1] == name for l in out.splitlines())
 
 
 def _version(ff):
@@ -102,15 +137,14 @@ def ffmpeg_path():
 def ffprobe_path():
     ff = ffmpeg_path()
     if ff:
-        sibling = os.path.join(os.path.dirname(ff), "ffprobe")
+        sibling = os.path.join(os.path.dirname(ff), exe("ffprobe"))
         if os.path.isfile(sibling):
             return sibling
     c = _candidates("ffprobe")
     return c[0] if c else None
 
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-NLC_HOST = os.path.join(os.path.dirname(HERE), "notchlc", "host", "build", "nlc-host")
+NLC_HOST = os.path.join(app_root(), "notchlc", "host", "build", "nlc-host")
 
 
 def nlc_host_path():
@@ -123,8 +157,29 @@ def nlc_host_path():
     return None
 
 
+def notchlc_status():
+    """(usable, detail). The helper alone isn't enough: it needs Notch's plugin, which the
+    user installs. `nlc-host --info` loads the plugin and reports the codec, so run it."""
+    host = nlc_host_path()
+    if not IS_MAC:
+        return False, "Mac only."
+    if not host:
+        return False, "The NotchLC helper (nlc-host) isn't part of this build."
+    try:
+        r = _run([host, "--info"], timeout=60)
+    except Exception as e:
+        return False, f"nlc-host failed to start: {e}"
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode == 0:
+        return True, out.splitlines()[0] if out else "NotchLC plugin found."
+    if "not found" in out:
+        return False, ("Notch's NotchLC Adobe plugin isn't installed (looked in /Library/Application Support/Adobe/"
+                       "Common/Plug-ins/…/MediaCore). Install it, or set NOTCHLC_PLUGIN to its .bundle.")
+    return False, "The NotchLC plugin was found but couldn't be used: " + (out.splitlines()[-1] if out else f"exit {r.returncode}")
+
+
 @lru_cache(maxsize=1)
-def capabilities():
+def capabilities():  # call refresh() to re-scan
     """Return a dict describing the available ffmpeg build."""
     ff, encoders, all_found = _select()
     caps = {
@@ -137,18 +192,24 @@ def capabilities():
         "prores_videotoolbox": "prores_videotoolbox" in encoders,
         "videotoolbox_works": False,
         "all_found": [f for _, f in all_found],
-        "notchlc": nlc_host_path() is not None,
+        "notchlc": False,
         "nlc_host": nlc_host_path(),
+        "nlc_detail": "",
+        "bundled": False,
+        "zscale": False,
         "notes": [],
     }
     if not ff:
-        caps["notes"].append("ffmpeg not found. On macOS: brew install ffmpeg-full")
+        caps["notes"].append("ffmpeg not found. " + install_hint())
         return caps
+    caps["bundled"] = os.path.realpath(os.path.dirname(ff)) == os.path.realpath(BUNDLED_DIR)
     caps["version"] = _version(ff)
+    caps["notchlc"], caps["nlc_detail"] = notchlc_status()
+    caps["zscale"] = _has_filter(ff, "zscale")
     if not caps["hap"]:
         caps["notes"].append(
             "This ffmpeg has no HAP encoder (built without libsnappy). "
-            "On macOS run: brew install ffmpeg-full  — then restart the app.")
+            + install_hint() + " Then restart the app.")
     if caps["prores_videotoolbox"]:
         caps["videotoolbox_works"] = _selftest_videotoolbox(ff)
         if not caps["videotoolbox_works"]:
@@ -168,3 +229,9 @@ def _selftest_videotoolbox(ff):
             return r.returncode == 0 and os.path.getsize(out) > 0
         except Exception:
             return False
+
+
+def refresh():
+    """Forget the cached ffmpeg choice, e.g. after the user installed one."""
+    _select.cache_clear()
+    capabilities.cache_clear()

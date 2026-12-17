@@ -35,3 +35,7 @@ notchlc/host/nlc-host.log
 notchlc/*.txt
 watch_state.json
 mpv.log
+
+# Desktop app packaging
+release-extra/
+vendor/
