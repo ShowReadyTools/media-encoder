@@ -20,6 +20,11 @@ if [ ! -x "vendor/ffmpeg/bin/ffmpeg" ] && [ ! -f "vendor/ffmpeg/bin/ffmpeg.exe" 
   if [ "$OS" = macos ]; then bash scripts/build-ffmpeg-macos.sh; else bash scripts/fetch-ffmpeg-windows.sh; fi
 fi
 
+if [ "$OS" = macos ]; then
+  echo "== NotchLC helper (our code; Notch's plugin is NOT bundled, users install it)"
+  bash notchlc/host/build.sh
+fi
+
 echo "== python build tools"
 "$PY" -m venv build/venv
 if [ "$OS" = windows ]; then VPY=build/venv/Scripts/python.exe; else VPY=build/venv/bin/python; fi

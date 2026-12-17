@@ -50,8 +50,8 @@ def run_checks(player_path=None):
     if IS_MAC:
         nlc = caps.get("notchlc")
         checks.append(_check("notchlc", "NotchLC (optional, Mac only)", OK if nlc else INFO,
-                             "nlc-host found." if nlc
-                             else "Off. NotchLC needs Notch's free Adobe plugin, which the app can't include.",
+                             caps.get("nlc_detail") or ("NotchLC plugin found." if nlc
+                             else "Off. NotchLC needs Notch's free Adobe plugin, which the app can't include."),
                              "" if nlc else "Personal/test use only. Setup: https://github.com/ShowReadyTools/media-encoder/blob/main/docs/NOTCHLC.md"))
     else:
         checks.append(_check("notchlc", "NotchLC", INFO,

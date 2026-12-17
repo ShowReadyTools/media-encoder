@@ -157,6 +157,27 @@ def nlc_host_path():
     return None
 
 
+def notchlc_status():
+    """(usable, detail). The helper alone isn't enough: it needs Notch's plugin, which the
+    user installs. `nlc-host --info` loads the plugin and reports the codec, so run it."""
+    host = nlc_host_path()
+    if not IS_MAC:
+        return False, "Mac only."
+    if not host:
+        return False, "The NotchLC helper (nlc-host) isn't part of this build."
+    try:
+        r = _run([host, "--info"], timeout=60)
+    except Exception as e:
+        return False, f"nlc-host failed to start: {e}"
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode == 0:
+        return True, out.splitlines()[0] if out else "NotchLC plugin found."
+    if "not found" in out:
+        return False, ("Notch's NotchLC Adobe plugin isn't installed (looked in /Library/Application Support/Adobe/"
+                       "Common/Plug-ins/…/MediaCore). Install it, or set NOTCHLC_PLUGIN to its .bundle.")
+    return False, "The NotchLC plugin was found but couldn't be used: " + (out.splitlines()[-1] if out else f"exit {r.returncode}")
+
+
 @lru_cache(maxsize=1)
 def capabilities():  # call refresh() to re-scan
     """Return a dict describing the available ffmpeg build."""
@@ -171,8 +192,9 @@ def capabilities():  # call refresh() to re-scan
         "prores_videotoolbox": "prores_videotoolbox" in encoders,
         "videotoolbox_works": False,
         "all_found": [f for _, f in all_found],
-        "notchlc": nlc_host_path() is not None,
+        "notchlc": False,
         "nlc_host": nlc_host_path(),
+        "nlc_detail": "",
         "bundled": False,
         "zscale": False,
         "notes": [],
@@ -182,6 +204,7 @@ def capabilities():  # call refresh() to re-scan
         return caps
     caps["bundled"] = os.path.realpath(os.path.dirname(ff)) == os.path.realpath(BUNDLED_DIR)
     caps["version"] = _version(ff)
+    caps["notchlc"], caps["nlc_detail"] = notchlc_status()
     caps["zscale"] = _has_filter(ff, "zscale")
     if not caps["hap"]:
         caps["notes"].append(
