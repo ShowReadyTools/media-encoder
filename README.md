@@ -47,6 +47,11 @@ python3 server.py --port 9000 --concurrency 3
 
 Close the terminal window (or Ctrl+C) to quit.
 
+## Updates
+
+When a newer release is on GitHub, a bar at the top offers **Download** (opens the release page). Nothing is
+downloaded or installed automatically, and offline nothing happens. Set `MEDIA_ENCODER_NO_UPDATE_CHECK=1` to turn it off.
+
 ## System check
 
 On first launch (and any time from **System check**, top right) the app shows what it found: which ffmpeg it uses,
@@ -59,7 +64,8 @@ A failed job shows a plain-language hint and a **Copy log** button; the same log
 
 ## Using the UI
 
-1. **Sources** — "Add files…" / "Add folder…" (native macOS picker), or paste paths into the box. Folders add every media file inside.
+1. **Sources** — drag files or folders from Finder/Explorer anywhere into the window (desktop app), "Add files…" /
+   "Add folder…" (native picker), or paste paths into the box. Folders add every media file inside.
    Each file is probed: resolution, fps, codec, pixel format, **alpha**, audio, duration, and warnings (odd sizes, variable frame rate, HDR transfer).
 2. **Output** — pick a preset, then options:
    - **Audio**: embed / strip to WAV / both / none. `auto` embeds if the source has audio.
@@ -71,6 +77,8 @@ A failed job shows a plain-language hint and a **Copy log** button; the same log
    - **Hardware encoder**: on Apple Silicon, ProRes 422-family jobs use VideoToolbox (fast); 4444/alpha use the software `prores_ks` for correctness. If the hardware encoder fails, the job retries in software automatically.
    - **HDR sources**: "HDR → SDR Rec.709" tone-maps PQ/HLG + Rec.2020 sources (Hable curve) before encoding and tags the
      output 709. Off = HDR values pass through (ProRes keeps the HDR tags; HAP/NotchLC carry none).
+   - **My presets** (top of Output): **Save…** stores the format and every option under a name, e.g.
+     "disguise HAP Q + WAV"; pick it from the list next time. Kept in `presets.json` in the settings folder.
 3. **Add to queue** — jobs run with the chosen parallelism (HAP encoding in ffmpeg is single-threaded, so 2–4 parallel jobs helps). Cancel, reveal in Finder, clear finished.
 
 Existing outputs are never overwritten; a `_2`, `_3` … suffix is added.

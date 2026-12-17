@@ -111,6 +111,10 @@
   <button class="small ghost" id="btnDoctor" title="Check ffmpeg, formats and settings">System check</button>
 </header>
 
+<div id="updateBar" style="display:none;padding:9px 22px;background:#1f1a10;border-bottom:1px solid #5c4a1f;font-size:13px">
+  <b id="updateText"></b> <button class="small primary" id="btnUpdate">Download</button> <button class="small ghost" id="btnUpdateLater">Later</button>
+</div>
+
 <main>
   <!-- SOURCES -->
   <section class="card">
@@ -130,7 +134,12 @@
 
   <!-- PRESET + OPTIONS -->
   <section class="card">
-    <h2>Output</h2>
+    <h2>Output <span class="right">
+      <select id="userPreset" title="Your saved settings" style="padding:3px 6px;max-width:200px"><option value="">My presets…</option></select>
+      <input type="text" id="userPresetName" placeholder="Name" style="padding:3px 7px;width:130px;display:none">
+      <button class="small" id="btnSavePreset" title="Save the format and options below as one of your presets">Save…</button>
+      <button class="small ghost danger" id="btnDelPreset" title="Delete the selected preset" style="display:none">✕</button>
+    </span></h2>
     <div class="presets" id="presets"></div>
 
     <div class="opts">
@@ -319,9 +328,50 @@ $('#btnOutDir').onclick=async()=>{
 const ta=$('#paths');
 ta.addEventListener('dragover',e=>{e.preventDefault(); ta.classList.add('over');});
 ta.addEventListener('dragleave',()=>ta.classList.remove('over'));
-ta.addEventListener('drop',e=>{ ta.classList.remove('over'); const uri=e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain');
+ta.addEventListener('drop',e=>{ ta.classList.remove('over'); if(window.pywebview) return;  // the desktop app passes real paths itself const uri=e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain');
   if(uri){ e.preventDefault(); const lines=uri.split('\n').map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')).map(l=>l.startsWith('file://')?decodeURIComponent(l.replace(/^file:\/\//,'')).replace(/^\/([A-Za-z]:)/,'$1'):l); addPaths(lines).catch(err=>toast(err.message)); }
   else toast('Browser could not read the file path — use "Add files…" instead.'); });
+
+window.addDroppedPaths = paths => addPaths(paths).catch(e=>toast(e.message));
+
+// ---------- my presets (saved settings) ----------
+function applyOptions(o){
+  const set=(id,v)=>{ const e=$('#'+id); if(e && v!==undefined && v!==null) e.value=v; };
+  if(o.preset){ state.preset=o.preset; document.querySelectorAll('.preset').forEach(x=>x.classList.toggle('sel',x.dataset.id===o.preset)); }
+  set('audio_mode',o.audio_mode); set('dim_fix',o.dim_fix); set('fps',o.fps||''); set('scale',o.scale||'');
+  set('hap_chunks',o.hap_chunks||0); set('alpha',o.alpha); set('output_dir',o.output_dir||''); set('name_template',o.name_template);
+  set('hw',o.hw); set('nlc_quality',o.nlc_quality); set('tonemap',o.tonemap);
+  refreshPlan();
+}
+async function loadUserPresets(select){
+  const d=await api('/api/userpresets'); state.userPresets=d;
+  const sel=$('#userPreset'); sel.innerHTML='<option value="">My presets…</option>';
+  for(const n of Object.keys(d).sort((a,b)=>a.localeCompare(b))){ const o=document.createElement('option'); o.value=n; o.textContent=n; sel.appendChild(o); }
+  sel.value = select && d[select] ? select : '';
+  $('#btnDelPreset').style.display = sel.value ? '' : 'none';
+}
+$('#userPreset').onchange=()=>{ const n=$('#userPreset').value; $('#btnDelPreset').style.display=n?'':'none'; if(n) { applyOptions(state.userPresets[n]); toast(`Loaded “${n}”`); } };
+$('#btnSavePreset').onclick=async()=>{
+  const inp=$('#userPresetName');
+  if(inp.style.display==='none'){ inp.style.display=''; inp.value=$('#userPreset').value||''; inp.focus(); $('#btnSavePreset').textContent='Save'; return; }
+  const name=inp.value.trim(); if(!name){ toast('Type a name first'); inp.focus(); return; }
+  try{ await api('/api/userpresets',{name, options: options()}); await loadUserPresets(name); toast(`Saved “${name}”`);
+       inp.style.display='none'; $('#btnSavePreset').textContent='Save…'; }catch(e){ toast(e.message); }
+};
+$('#userPresetName').addEventListener('keydown',e=>{ if(e.key==='Enter') $('#btnSavePreset').click(); if(e.key==='Escape'){ e.target.style.display='none'; $('#btnSavePreset').textContent='Save…'; } });
+$('#btnDelPreset').onclick=async()=>{ const n=$('#userPreset').value; if(!n) return; await api('/api/userpresets',{delete:n}); await loadUserPresets(); toast(`Deleted “${n}”`); };
+
+// ---------- update check ----------
+async function checkUpdate(){
+  try{
+    const u=await api('/api/update');
+    if(!u.available || localStorage.getItem('skipVersion')===u.latest) return;
+    $('#updateText').textContent=`Media Encoder ${u.latest} is available (you have ${u.current}).`;
+    $('#updateBar').style.display='block';
+    $('#btnUpdate').onclick=()=>api('/api/open_release',{}).catch(e=>toast(e.message));
+    $('#btnUpdateLater').onclick=()=>{ localStorage.setItem('skipVersion',u.latest); $('#updateBar').style.display='none'; };
+  }catch(e){}
+}
 
 // ---------- queue ----------
 $('#btnQueue').onclick=async()=>{
@@ -465,7 +515,8 @@ $('#bOk').onclick=()=>{
 };
 
 loadStatus().then(async()=>{
-  pollJobs();
+  pollJobs(); loadUserPresets().catch(()=>{}); checkUpdate();
+  if(window.pywebview || navigator.userAgent.includes('pywebview')) $('#paths').placeholder='Paste file or folder paths here, one per line, or drop files anywhere in the window.';
   // first launch, or something required is missing: show the system check
   const d = await api('/api/doctor').catch(()=>null);
   if(d){ $('#btnDoctor').classList.toggle('bad', !d.ready);
