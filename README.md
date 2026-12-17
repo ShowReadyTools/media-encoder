@@ -3,16 +3,39 @@
 Local, FFmpeg-based replacement for Adobe Media Encoder, focused on media-server playback formats:
 **HAP, HAP Alpha, HAP Q, NotchLC, ProRes 422 (Proxy/LT/422/HQ), ProRes 4444 / 4444 XQ**, with audio either embedded (16-bit PCM, `sowt` — what disguise requires) or stripped to a separate 24-bit WAV.
 
-Zero third-party Python dependencies. Needs only `ffmpeg` + `python3`.
+Runs on macOS and Windows as a normal app with FFmpeg built in. From source it has zero third-party Python
+dependencies and needs only `ffmpeg` + `python3`.
 
-## Install (macOS, once)
+## Install
+
+Download the latest version from **[Releases](https://github.com/ShowReadyTools/media-encoder/releases/latest)**.
+Everything is included (FFmpeg too), nothing else to install, and it works offline.
+
+| | Download | Then |
+|---|---|---|
+| **Mac** (Apple Silicon, macOS 12+) | `Media-Encoder-…-macos-arm64.dmg` | Open it and drag **Media Encoder** to **Applications**. |
+| **Windows** (10/11, 64-bit) | `Media-Encoder-…-windows-x64-Setup.exe` | Run it. No admin rights needed. A `…-portable.zip` is there too. |
+
+**First launch:** the app isn't signed with a paid certificate yet, so the OS warns once.
+- **Mac:** if macOS says it can't verify the app, click **Done**, then go to **System Settings > Privacy & Security**,
+  scroll to *"Media Encoder" was blocked* and click **Open Anyway**. (macOS 14 and earlier: right-click the app > **Open**.)
+- **Windows:** if SmartScreen shows *"Windows protected your PC"*, click **More info > Run anyway**.
+
+NotchLC needs an extra free plugin from Notch and only works on Mac: see [docs/NOTCHLC.md](docs/NOTCHLC.md).
+
+### Run from source (developers)
+
+Needs `python3` and an ffmpeg with HAP:
 
 ```bash
 brew install ffmpeg-full   # NOT plain 'ffmpeg': Homebrew's default build dropped libsnappy, so it has no HAP encoder.
                            # ffmpeg-full is keg-only (lives in /opt/homebrew/opt/ffmpeg-full/bin); the app finds it there.
 ```
 
-## Run
+Build the desktop app yourself: `PACKAGE_APP=1 ./scripts/build.sh` on a Mac or on Windows (Git Bash). It builds or downloads
+an LGPL FFmpeg into `vendor/ffmpeg`, then runs PyInstaller and makes the DMG or installer (see `packaging/`).
+
+### Start it from source
 
 Double-click **`Media Encoder.command`** — it starts the local server and opens `http://127.0.0.1:8765/` in your browser.
 Or from a terminal:
@@ -121,3 +144,12 @@ The NotchLC preset lights up in the UI once `notchlc/host/build/nlc-host` exists
 ## Not (yet) covered
 - DXV (Resolume) — Resolume Alley does this for free.
 - Image-sequence input works (ffprobe sees single frames); proper `%04d` sequence handling is a planned addition.
+
+## Licenses
+
+Media Encoder is MIT licensed. The desktop apps include **FFmpeg** under the **LGPL** (no GPL parts: no x264/x265),
+with snappy (BSD) and zimg (WTFPL). FFmpeg is a separate program inside the app; its license, version and
+source links are in `vendor/ffmpeg/` inside the app (`Media Encoder.app/Contents/Frameworks/vendor/ffmpeg` on Mac,
+`_internal\vendor\ffmpeg` on Windows). The macOS FFmpeg is built from source by
+[`scripts/build-ffmpeg-macos.sh`](scripts/build-ffmpeg-macos.sh); the Windows one is BtbN's LGPL build
+([`scripts/fetch-ffmpeg-windows.sh`](scripts/fetch-ffmpeg-windows.sh)).

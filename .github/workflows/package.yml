@@ -1,0 +1,84 @@
+# Builds the desktop apps (macOS .app + DMG, Windows installer + portable zip) with FFmpeg bundled.
+# - release.yml calls it for every version tag and publishes the results.
+# - It also runs on pull requests that touch packaging, so a broken installer shows up before release.
+# - Run it by hand from the Actions tab to get test builds of any branch.
+name: Package
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "scripts/package-app.sh"
+      - "scripts/build-ffmpeg-macos.sh"
+      - "scripts/fetch-ffmpeg-windows.sh"
+      - "scripts/build.sh"
+      - ".github/workflows/package.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest      # Apple Silicon
+            plat: macos-arm64
+          - os: windows-latest
+            plat: windows-x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      APP_VERSION: ${{ inputs.version || format('dev-{0}', github.run_number) }}
+      PACKAGE_APP: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Cache bundled FFmpeg (macOS, built from source)
+        if: runner.os == 'macOS'
+        uses: actions/cache@v4
+        with:
+          path: vendor/ffmpeg
+          key: ffmpeg-${{ matrix.plat }}-${{ hashFiles('scripts/build-ffmpeg-macos.sh') }}
+
+      - name: FFmpeg build tools (macOS)
+        if: runner.os == 'macOS' && hashFiles('vendor/ffmpeg/bin/ffmpeg') == ''
+        run: brew install autoconf automake libtool pkgconf cmake || true
+
+      - name: Test
+        shell: bash
+        run: bash ./scripts/test.sh
+
+      - name: Build app and installer
+        shell: bash
+        run: bash ./scripts/build.sh
+
+      - name: Collect
+        shell: bash
+        run: |
+          app="Media-Encoder"
+          mkdir -p out
+          cp release-extra/* out/
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            ditto -c -k --keepParent "dist/Media Encoder.app" "out/${app}-${APP_VERSION}-${{ matrix.plat }}.zip"
+          else
+            (cd dist && 7z a -tzip "../out/${app}-${APP_VERSION}-${{ matrix.plat }}-portable.zip" "Media Encoder" >/dev/null)
+          fi
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.plat }}
+          path: out/
+          retention-days: 14

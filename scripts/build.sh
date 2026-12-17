@@ -9,7 +9,8 @@ cd "$(dirname "$0")/.."
 
 APP="$(python3 -c 'import json;print(json.load(open("app.json"))["name"])')"
 VERSION="${APP_VERSION:-dev}"
-rm -rf dist build && mkdir -p dist
+rm -rf dist release-extra && mkdir -p dist
+[ "${PACKAGE_APP:-}" = "1" ] || rm -rf build   # keep build/ffmpeg-src between local app builds
 
 if ls *.xcodeproj >/dev/null 2>&1; then
   # --- Xcode app ----------------------------------------------------------
@@ -25,10 +26,14 @@ elif [ -f Package.swift ]; then
   mkdir -p "dist/$APP"
   cp ".build/release/$(swift package describe --type json | python3 -c 'import json,sys;print([p["name"] for p in json.load(sys.stdin)["products"]][0])')" "dist/$APP/"
 
+elif [ "${PACKAGE_APP:-}" = "1" ] && [ -f packaging/MediaEncoder.spec ]; then
+  # --- Desktop app with bundled FFmpeg (macOS .app + DMG, Windows exe + installer)
+  bash ./scripts/package-app.sh
+
 else
   # --- Script app (Python, shell, HTML UI, …): ship the tracked source ------
   # Everything git tracks, minus repo plumbing. Edit EXCLUDE to taste.
-  EXCLUDE='^(\.github/|scripts/|tests/|docs/|\.gitignore$|app\.json$)'
+  EXCLUDE='^(\.github/|scripts/|tests/|docs/|packaging/|\.gitignore$|app\.json$)'
   mkdir -p "dist/$APP"
   git ls-files | grep -Ev "$EXCLUDE" | while IFS= read -r f; do
     mkdir -p "dist/$APP/$(dirname "$f")"
@@ -38,7 +43,9 @@ fi
 
 # Let the app know its own version (used for the update check).
 if [ -d "dist/$APP.app" ]; then
-  : # Xcode apps carry it in Info.plist via MARKETING_VERSION
+  : # .app bundles carry it in Info.plist
+elif [ "${PACKAGE_APP:-}" = "1" ]; then
+  : # packaged app: scripts/package-app.sh bundles build/VERSION
 else
   echo "$VERSION" > "dist/$APP/VERSION"
 fi
